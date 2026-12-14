@@ -2,6 +2,30 @@
 
 ## [Unreleased]
 
+- CE-16514: secret questions and the git tool of long tasks. `long_task_kinds` reads a clarify item of type `secret`
+  (an access token) as typed, required unless it says otherwise and never with a default; the tool descriptions and
+  the long-task skill tell the agent never to ask for one, name it or put it into `params` — the person types it into
+  a password field of the draft card before Confirm (sim-api takes it as `secrets` and seals it for the task's life),
+  and a token pasted into the chat is not repeated. A draft carries `secretsGiven` (ids only) and a task's
+  `result.links` (`kind: pull_request`, `url`, `title`) the pull requests its run opened through the long Hermes
+  gateway's own `git_pull_request` (`ai/long_task/git/pull_request`, a public sim-api method only a task's own run
+  may call: not a tool of this plugin). The contract projection is re-pinned to sim-api `e66a7f58`
+  (`develop`, CE-16514 squash).
+- CE-16514: long tasks take the answers to a kind's typed questions. `long_task_prepare` takes `params` - the answers
+  to the kind's `clarify` items that have a `type` (kind.yaml schema v2), by question id: a string for text, textarea,
+  url and select (an option id), option ids for multiselect, a bool for boolean, at most 8 KiB; sim-api checks them
+  against the kind's manifest: a required typed question (its `required` absent or true) without a default must be
+  answered, a boolean is never null, and `notAvailable` (retry) comes while no pod of the kind has served its manifest.
+  The draft and the task (`long_task_get` / `long_task_list`) carry `params` back; a draft without the answers sent
+  (a sim-api that does not take `params` yet drops them) is refused, telling the person not to confirm its card. The
+  8 KiB bound is measured on params as sent. `long_task_kinds` gives each question's `type`, `options {id, label}`,
+  `default` (an empty one too: sim-api counts it) and `required` (a typed question without one reads as required), the
+  kind's `intro` and the inputs' `accepts` / `prefer`, with `lang` the questions and option labels in the person's
+  language. A question is typed only where sim-api takes it for a field (it decodes as one, its id is not `sources` or
+  `target`, the first of its id). A question whose `default` was a bool or a list was dropped whole before (the
+  default was read as a string only); every part of the manifest is now read key by key. The long-task skill teaches filling `params` and helping with a draft the
+  person launched from the UI's AI menu (`ai/long_task/launch`, internal). The contract projection is re-pinned to
+  sim-api `ede136e0` (CE-16514 branch).
 - sim-api `access_rule/actor/share` (!687) now refuses the workspace's Actor Bag graph and its layers (`systemObjType`
   `actorBagGraph` / `actorBagLayer`) with `notAllowed` "You can not share that system actor", as legacy pong does:
   such a layer holds every actor of its template, so its share cascaded onto all of them. The `access_rules_save`
