@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- `layer_actors_search` said it searches by title; sim-api matches the word starts of the title and the description
+  (and an exact ref), so a hit whose title lacks the query was read as a wrong match. The description says so, at the
+  same length.
 - `attachment_read` said "quarantined by the antivirus and never served" for a file it simply did not find: where
   downloads come straight from S3, a wrong fileName (the title or the id instead of the storage key) answers 403
   AccessDenied. That answer, and a 404, now say there is no file under this fileName and where the storage key comes
