@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- "Where is X mentioned" answered "nowhere" for a name typed in a comment: `actor_backlinks_get` finds only chips
+  (`[actor=<id>]`) and the default semantic `actors_search` leaves comments out. The knowledge skill adds the text
+  search (`search_all`, or `searchType: "text"`) and how to read a comment hit; the backlinks description points there.
 - `layer_actors_search` said it searches by title; sim-api matches the word starts of the title and the description
   (and an exact ref), so a hit whose title lacks the query was read as a wrong match. The description says so, at the
   same length.
