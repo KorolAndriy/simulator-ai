@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- A graph is nodes and the edges between them on a layer; creating and placing the edges the user states or the
+  content makes plain is the default (not when the user says otherwise; an actor field's edge is placed, not created
+  again; ask when unclear): static MCP `instructions` for `console`, `console-full`, `graph-create` (definition only
+  in `graph-read`), the guide and graph skills, a `hint` from `graph_build` for nodes without edges, edge steps in
+  `docs/graph-create.md`.
 - CE-16544: layers are paged by keyset cursor. sim-api `26597d3a` gave `graph/layer/actors/list` and
   `graph/layer/edges/list` a `cursor` param and `nextCursor` + `hasMore` in the answer, because offset pages skipped
   or repeated rows while a layer was written (a 1563-edge Middleware layer read as 1211). Every whole-layer read
