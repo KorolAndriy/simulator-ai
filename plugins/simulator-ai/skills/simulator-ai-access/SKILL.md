@@ -143,11 +143,13 @@ Graphs or Layers actor is saved on that actor at once and then copied in the bac
    `dryRun`, no `isNotify`.
 5. **Verify.** The result covers only the named actor; a cascade answers `cascadeTaskId`. With
    `console-full` read `task_get` on it a few times, a minute or more apart, until it is
-   completed or failed, then report; still running after that, tell the user and ask before
-   reading on. Without `task_get` (or without a `cascadeTaskId`) read `access_rules_get` on a
-   few placed actors (first, last, one per other owner). A repeated dry run is no completion
-   signal: it shows what differs now, and actors placed since count too. Never re-share to
-   hurry the cascade. Report what is not covered (`notCovered`).
+   completed, failed or canceled, then report; still running after that, tell the user and ask
+   before reading on. A failed or canceled cascade left part of the graph unchanged: read
+   `access_rules_get` on a few placed actors and report what it reached. Without `task_get` (or
+   without a `cascadeTaskId`) read `access_rules_get` on a few placed actors (first, last, one
+   per other owner). A repeated dry run is no completion signal: it shows what differs now, and
+   actors placed since count too. Never re-share to hurry the cascade. Report what is not
+   covered (`notCovered`).
 6. **Actors added later** are not covered. Share each new actor directly (`objType: "actor"`;
    a plain actor does not cascade, so no dry run is needed): its owner (`ownerId`, if not you)
    gets an e-mail, so ask as in step 3. A direct share gives no `view` on the actor's template:
