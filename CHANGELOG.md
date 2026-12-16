@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+- Actor avatar from the AI Console: `actor_update` takes `picture` (the fileName of an image stored in the
+  workspace, e.g. another actor's avatar; `""` removes it) and `clearPictureObject` (`actor/create`
+  and `actor/update` re-pinned at sim-api develop `2e34b1c8`, pong/sim-api!695, where `picture` is described as
+  a stored file name), and `actor_create` / `actor_update` describe `picture` as the avatar and `pictureObject` as the graph picture. A
+  `picture` that is not a stored file name (a web address, which legacy shows broken, inline data or markup),
+  or a `pictureObject` without `img`, with an `img` that is an address, a root path, padded, markup or too
+  long, with other keys or with values of another type (the avatar written into `pictureObject.picture`, which the legacy graph draws broken),
+  is refused with a hint before the call. The actors skill says how to set, copy and remove an avatar and how to
+  repair an avatar written into `pictureObject`.
+
 - Smart Form resources (sim-api `feature/smart-form-resources`, pinned at `38001299`; re-pin to develop once it
   merges): `console-full` gains `smart_form_resources_check`, `smart_form_resources_resolve` and
   `smart_form_resources_recreate` (the root `resources` file: member status and usage, `$resources` paths, missing
