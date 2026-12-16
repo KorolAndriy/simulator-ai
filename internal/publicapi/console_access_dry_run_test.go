@@ -11,8 +11,8 @@ import (
 )
 
 const (
-	contractWithDryRun = `{"methods":[{"name":"access_rule/actor/share","x-audience":"public","params":[{"name":"actorId","schema":{"type":"string"}},{"name":"dryRun","schema":{"type":"boolean"}}]}]}`
-	contractNoDryRun   = `{"methods":[{"name":"access_rule/actor/share","x-audience":"public","params":[{"name":"actorId","schema":{"type":"string"}}]}]}`
+	contractWithDryRun = `{"methods":[{"name":"access_rule/actor/share","x-audience":"public","x-scope":"actors.management","params":[{"name":"actorId","schema":{"type":"string"}},{"name":"dryRun","schema":{"type":"boolean"}}]}]}`
+	contractNoDryRun   = `{"methods":[{"name":"access_rule/actor/share","x-audience":"public","x-scope":"actors.management","params":[{"name":"actorId","schema":{"type":"string"}}]}]}`
 	forecastAnswer     = `{"list":[],"forecast":{"cascade":true,"changedObjects":3}}`
 )
 
@@ -116,5 +116,19 @@ func TestShareDryRunIsForActorsOnly(t *testing.T) {
 	}
 	if len(*calls) != 0 {
 		t.Fatalf("%d calls sent", len(*calls))
+	}
+}
+
+// A replace that would revoke nobody sends nothing: its dry run says so instead of answering a list
+// that reads like a forecast went missing.
+func TestShareDryRunOfAnEmptyReplaceSaysNothingWouldChange(t *testing.T) {
+	c, calls := dryRunBackend(t, contractWithDryRun, http.StatusOK, `{"list":[{"userId":3,"userType":"user","privs":{"view":true,"modify":true}}]}`)
+	in := AccessRulesSaveInput{AccessObject: AccessObject{ObjType: "actor", ObjID: "g-1"}, Mode: "replace", DryRun: true}
+	got, err := c.SaveAccessRules(context.Background(), in)
+	if err != nil || !strings.Contains(string(got), `"nothingToChange":true`) || !strings.Contains(string(got), `"userId":3`) {
+		t.Fatalf("got %s (%v)", got, err)
+	}
+	if len(*calls) != 1 || (*calls)[0].Method != "access_rule/actor/list" {
+		t.Fatalf("sent %v", *calls)
 	}
 }

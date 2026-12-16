@@ -169,6 +169,9 @@ func (c *Client) SaveAccessRules(ctx context.Context, in AccessRulesSaveInput) (
 		}
 	}
 	if len(actions) == 0 {
+		if in.DryRun {
+			return nothingToChange(read) // the dry run says so rather than answering without a forecast
+		}
 		return read, nil // replace: nobody to revoke, the rules stay as read
 	}
 	params["actions"], params["isNotify"], params["filterIncorrect"] = actions, in.IsNotify, in.FilterIncorrect
