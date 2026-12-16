@@ -59,7 +59,7 @@ strict graph-create and Smart Forms tools have their own [recovery guides](tool-
 | Tool [legacy] | Public method |
 | --- | --- |
 | `access_rules_get` [getAccessRules, getTemplateActorsAccess, getTreeLayerAccess] (objType actor, formTemplate, templateActors, account) | `access_rule/<objType>/list` |
-| `access_rules_save` [saveAccessRules, saveTemplateActorsAccess, saveTreeLayerAccess] (`mode` merge, or replace: everyone not named is revoked except whoever may modify or remove the object, the system owner and public-link guests) | `access_rule/<objType>/share` (replace reads `…/list` first) |
+| `access_rules_save` [saveAccessRules, saveTemplateActorsAccess, saveTreeLayerAccess] (`mode` merge, or replace: everyone not named is revoked except whoever may modify or remove the object, the system owner and public-link guests; `dryRun`, actor only: the forecast, nothing written) | `access_rule/<objType>/share` (replace reads `…/list` first; `dryRun` reads `GET /api/2.0/doc/public` first and is not sent to a server without it) |
 | `access_request_create` [requestAccess] (an actor of the host workspace) · `access_requests_list` · `access_request_confirm` · `access_request_cancel` | `access_rule/actor/request/create` · `…/list` · `…/confirm` · `…/cancel` |
 | `reactions_list` [getReactions] · `reactions_count` · `reactions_mark_read` [markReactionsRead] | `reaction/list` · `reaction/count` · `reaction/read/update` |
 | `reaction_create` · `reaction_update` · `reaction_delete` [createReaction, updateReaction, deleteReaction] | `reaction/create` · `reaction/update` · `reaction/delete` |

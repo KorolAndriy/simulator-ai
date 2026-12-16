@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+- Graph and layer shares can be previewed (CE-16522): `access_rules_save` takes `dryRun` (`objType: "actor"`), which
+  changes nothing and answers sim-api's `forecast`: what the share and its cascade would change, which owners would be
+  e-mailed, whose rights it would lower and what it would not reach. sim-api ignores a param it does not know, so the
+  client reads the live public contract first and sends no dry run to a server without one; an answer without a
+  forecast is an error. The access skill previews every graph or layer share instead of counting owners by hand
+  (kept for older servers) and checks the cascade by repeating the dry run. A graph or layer share that cascades
+  sends each owner one summary e-mail from sim-api, the graph or layer itself included. The `access_rule/actor/share` projection is re-pinned once the
+  sim-api change merges to develop.
+
 - Smart Form resources (sim-api `feature/smart-form-resources`, pinned at `38001299`; re-pin to develop once it
   merges): `console-full` gains `smart_form_resources_check`, `smart_form_resources_resolve` and
   `smart_form_resources_recreate` (the root `resources` file: member status and usage, `$resources` paths, missing
