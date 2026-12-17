@@ -25,6 +25,14 @@
   "note": "Only this method is projected from this document; the next whole-projection re-pin from develop drops this record."
  },
  "documentSha256": "987fd9d40b36adaa175f9cf7b2936b39ea4612381e4b2f66f7e24c148722d006",
+ "edgeAnchors": {
+  "source": "sim-api develop a2c64b9d (graph/layer/actors/manage fills in or refuses a missing laIdSource/laIdTarget; pong/sim-api!692), internal/server/testdata/public-openrpc.json",
+  "documentSha256": "f62189b37d0bae9ebf82b829bf82d9486c09c5e290a1703238ec670d1c644926",
+  "methods": [
+   "graph/layer/actors/manage"
+  ],
+  "note": "Only the laIdSource and laIdTarget descriptions are re-projected from this document; the next whole-projection re-pin from develop drops this record."
+ },
  "exportGraphBoundary": {
   "source": "sim-api develop 9b12927d (export graph boundary: task/export/create ops.followExternalLinks), internal/server/testdata/public-openrpc.json",
   "documentSha256": "ee0f182022a375cc4d9461611cc1c819a05c6d6d5a009ecb762df901fa82560e",
