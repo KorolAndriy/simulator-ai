@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-17
+
 - `page/render` is re-pinned at sim-api develop `0325ee48` for its new `refreshCatchUp` param (record
   `pageRenderRefresh`): with it, a page whose Corezoid `/get` declares no `refreshOn` is scoped to its Smart Form
   actor and re-rendered on other changes at most every 15 s (`refresh.catchUpMs`). `smart_form_page_render` does not
