@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+- Graph templates Market (sim-api CE-16500 M6, pinned at sim-api develop
+  `40e790aa`): `console-full` gains `market_access_get`, `market_categories_list`, `market_templates_list`,
+  `market_templates_count`, `market_template_get`, `market_installed_list`, `market_install_preview`, `market_install`,
+  `market_upgrade` and `market_rate` — browse the stand's catalog of Smart Form and graph templates, preview and install
+  one as an import task, list the installed copies, update a Smart Form copy and rate one (its installer only). They
+  are in the `jobs` group and pinned by their own projection, `contracts/market-openrpc.json`
+  (`gen-graph-contract -profile market`); publishing is not public and has no tool. New skill `simulator-ai-market`.
+  - **Requires sim-api with CE-16500 M6** (the `market/*` consumer methods public): an older backend answers them as
+    not found for public credentials. The same sim-api routes AI Console requests about the Market to `jobs`.
+  - The tools say that `authorize` takes archive refs (`root.ref`, `kind: smartForm` items; never `appRef`), how a
+    preview item's `kind` becomes a member's `type`, and that an API key reads an empty Market (person-only).
+
 - `long_task_prepare` and the long-tasks skill say what a task's `title` is: what the task is about in the person's
   language and words (the subject and its main source, when there is one), never a product, project or code name of
   the agent's own nor just the kind's title — the console card is now headed by the kind's title with the task's title under it (simulator-ui-kit
