@@ -1,0 +1,116 @@
+package flowcheck
+
+import (
+	"regexp"
+	"slices"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+)
+
+// role is what a block is in the flowchart.
+type role string
+
+const (
+	terminal role = "terminal"
+	decision role = "decision"
+	data     role = "data"
+	call     role = "call"
+	process  role = "process"
+)
+
+// roleOfID holds the ids of the platform's own blocks, lower case; every other one is a step or the
+// workspace's own.
+var roleOfID = map[string]role{
+	"startstop": terminal, "terminator": terminal, "czstart": terminal, "czendsuccess": terminal, "czenderror": terminal,
+	"decision": decision, "czcondition": decision,
+	"data":              data,
+	"predefinedprocess": call, "czcallprocess": call,
+}
+
+type roleRule struct {
+	words *regexp.Regexp
+	role  role
+}
+
+// roleOfKind is what a workspace's own block is by its title in the catalog, whole.
+var roleOfKind = []roleRule{
+	{regexp.MustCompile(`(?i)^(start ?/ ?(stop|end)|terminator|start|end|початок ?/ ?кінець|початок|кінець|термінатор)$`), terminal},
+	{regexp.MustCompile(`(?i)^(decision|condition|рішення|умова)$`), decision},
+	{regexp.MustCompile(`(?i)^(data|input ?/ ?output|дані|введення ?/ ?виведення)$`), data},
+	{regexp.MustCompile(`(?i)^(predefined process|subprocess|визначений процес|підпроцес)$`), call},
+}
+
+// roleOfPrefix: the import from Git draws a role the workspace has no block for as a step with one of
+// these before its title.
+var roleOfPrefix = []roleRule{
+	{regexp.MustCompile(`(?i)^(start|end|початок|кінець):`), terminal},
+	{regexp.MustCompile(`(?i)^(decision|рішення):`), decision},
+	{regexp.MustCompile(`(?i)^(input|output|введення|виведення):`), data},
+	{regexp.MustCompile(`(?i)^(call|виклик):`), call},
+}
+
+func roleBy(rules []roleRule, text string) role {
+	for _, r := range rules {
+		if r.words.MatchString(text) {
+			return r.role
+		}
+	}
+	return ""
+}
+
+var (
+	startWords = []string{"start", "begin", "початок", "старт", "начало"}
+	endWords   = []string{"end", "finish", "stop", "кінець", "фініш", "конец"}
+)
+
+// beginsWith reports a title whose first word is one of these: «Start», «End: refused», not «Startup».
+func beginsWith(title string, words []string) bool {
+	title = strings.ToLower(strings.TrimSpace(title))
+	return slices.ContainsFunc(words, func(word string) bool {
+		rest, ok := strings.CutPrefix(title, word)
+		next, _ := utf8.DecodeRuneInString(rest)
+		return ok && (rest == "" || unicode.IsSpace(next) || strings.ContainsRune(":.,!?", next))
+	})
+}
+
+func (b Block) blockID() string { return strings.ToLower(b.BlockID) }
+
+// role is a title prefix, then the block id, then that id's title; a plain actor's is in its own title.
+func (b Block) role() role {
+	known := roleBy(roleOfPrefix, strings.TrimSpace(b.Title))
+	if known == "" {
+		known = roleOfID[b.blockID()]
+	}
+	if known == "" {
+		known = roleBy(roleOfKind, strings.TrimSpace(b.Kind))
+	}
+	switch {
+	case known != "":
+		return known
+	case b.BlockID == "" && (beginsWith(b.Title, startWords) || beginsWith(b.Title, endWords)):
+		return terminal
+	}
+	return process
+}
+
+func (b Block) saysStart() bool { return b.blockID() == "czstart" || beginsWith(b.Title, startWords) }
+func (b Block) saysEnd() bool {
+	return strings.HasPrefix(b.blockID(), "czend") || beginsWith(b.Title, endWords)
+}
+
+var actorGraphSign = regexp.MustCompile(`^ag[A-Z]`)
+
+// aside is why no rule can judge the block, so it is never reported and never makes its neighbours
+// look wrong; "" — it is a step.
+func (b Block) aside() Aside {
+	switch {
+	case b.Aside != "":
+		return b.Aside
+	case b.blockID() == "offpagereference":
+		return Unseen
+	case actorGraphSign.MatchString(b.BlockID):
+		return Foreign
+	}
+	return ""
+}

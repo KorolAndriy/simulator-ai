@@ -49,6 +49,7 @@ strict graph-create and Smart Forms tools have their own [recovery guides](tool-
 | `layer_histogram_get` | `graph/layer/histogram/get` ([layer analysis](layer-filter.md)) |
 | `layer_filter_match` | `graph/layer/filter/match` ([layer analysis](layer-filter.md)) |
 | `layer_timeline_get` | `graph/layer/timeline/get` ([layer analysis](layer-filter.md)) |
+| `flowchart_check` (`console-full` only) | `graph/layer/actors/list` · `graph/layer/edges/list` · `form/flowchart-block/search` ([flowchart check](flowchart-check.md)) |
 | `graph_list` [getRelatedActors] (hierarchy by default) | `graph/list` |
 | `graph_get` [getActorLinks, getLinkedActors] | `graph/get` |
 | `layer_compact` [compactGraphLayout] · `layer_prune_long_edges` [pruneLongEdges] | layer reads + `…/positions/update` · `edge/delete` |
