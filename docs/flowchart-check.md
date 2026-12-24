@@ -19,9 +19,9 @@ configuration.
 ## What is a flowchart
 
 Blocks joined by edges in any direction; an edge labelled «calls» / «викликає» leads to another flowchart and is no
-step. A plain actor counts only where a flowchart leads to it, where it leads to an End drawn by hand, or as a Start or an End drawn by hand: titled with that
-word alone or before a colon (`End`, `End: refused`), or only beginning with it (`End of the day`) and linked with a
-flowchart block, a Start to it and an End from it. A layer with neither a flowchart block nor such an actor has no
+step. A plain actor counts only where a flowchart leads to it, where it leads to an End, or as a Start or an End drawn
+by hand: titled with that word alone or before a colon (`End`, `End: refused`), or only beginning with it
+(`End of the day`) and linked with a flowchart block, a Start to it and an End from it. A layer with neither a flowchart block nor such an actor has no
 flowchart: `counts.flowcharts` is 0. Pictures, notes, holes and signs of the actor graph are never judged. One the flow
 passes through is a part of the way; one that only points at blocks, or is pointed at, joins no flowcharts and is no way on. A block closed to the caller, and a
 reference to another page, may hide the algorithm's beginning, end or way on, so nothing beside them is called an error for it.

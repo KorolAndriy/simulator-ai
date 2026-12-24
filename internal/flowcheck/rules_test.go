@@ -49,6 +49,7 @@ func TestRightFlowcharts(t *testing.T) {
 		"two flowcharts with one note":           draw([]Block{picture("n"), start("s"), end("e"), start("s2"), end("e2")}, "s>n", "s2>n", "s>e", "s2>e2"),
 		"plain actors beside a flowchart":        draw([]Block{start("s"), end("e"), plain("p", "Start page"), plain("c", "End customer"), plain("o", "Order"), plain("i", "Invoice")}, "s>e", "c>o", "o>i"),
 		"plain actors linked to a flowchart":     draw([]Block{plain("s", "Start of the day"), step("a", "a"), plain("e", "End of the day"), plain("c", "End customer")}, "s>a", "a>e", "c>s"),
+		"a plain actor that leads to a step":     draw([]Block{plain("p", "Algorithm"), start("s"), step("a", "a"), end("e")}, "p>a", "s>a", "a>e"),
 		"a plain actor that says what ends":      draw([]Block{plain("s", "Begin: main"), plain("a", "Check"), plain("e", "Finish.")}, "s>a", "a>e"),
 		"no flowchart":                           draw([]Block{plain("c", "Customer"), plain("o", "Order"), plain("p", "Start page"), picture("n")}, "c>o", "o>n"),
 		"two flowcharts, each with its own ends": draw([]Block{start("s"), end("e"), start("s2"), end("e2")}, "s>e", "s2>e2"),
@@ -84,6 +85,8 @@ func TestBrokenRules(t *testing.T) {
 		"no End beside an actor that sounds like one": {draw([]Block{start("s"), step("a", "a"), plain("c", "End customer")}, "s>a"), []string{"end.missing", "path.deadEnd a"}},
 		"drawn by hand with no Start": {draw([]Block{plain("a", "Check"), plain("b", "Pay"), plain("c", "Log"), plain("e", "End")}, "a>b", "b>e", "a>c"),
 			[]string{"start.missing", "path.deadEnd c"}},
+		"drawn by hand but for the End":  {draw([]Block{plain("a", "Read"), plain("b", "Check"), end("e")}, "a>b", "b>e"), []string{"start.missing"}},
+		"a plain actor into a drawn End": {draw([]Block{start("s"), end("e"), plain("x", "Read")}, "s>e", "x>e"), []string{"block.unreachable x"}},
 		"drawn by hand, a step nothing leads to": {draw([]Block{plain("s", "Start"), plain("a", "Check"), plain("e", "End"), plain("x", "Lost")}, "s>a", "a>e", "x>e"),
 			[]string{"block.unreachable x"}},
 		"next to what no rule sees": {draw([]Block{start("s"), closed("x"), step("a", "a"), step("lost", "lost"), step("after", "after"), end("e")},
@@ -112,7 +115,7 @@ func TestScope(t *testing.T) {
 		"start>read", "read>charge", "charge>notify", "notify>end")
 	same(t, names(byHand, byHand.layer.FlowchartsOnly()), "start read charge notify end")
 
-	// The way back from an End drawn by hand goes past no Start and no closed block, nor through a note at it.
+	// The way back from an End goes past no Start and no closed block, nor through a note at it.
 	mixed := draw([]Block{plain("repo", "owner/calc.py"), terminal("main", "Calc() starts"), plain("add", "Add"), plain("quit", "End"),
 		plain("module", "Module f"), plain("s2", "Start: f"), plain("e2", "End: f"), plain("tree", "Tree"), closed("x"), plain("e3", "End: g"), picture("n"), plain("owner", "Owner")},
 		"repo>main", "main>add", "add>quit", "module>s2", "s2>e2", "tree>x", "x>e3", "n>e2", "n>owner")

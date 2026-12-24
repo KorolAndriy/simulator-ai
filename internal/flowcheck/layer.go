@@ -261,8 +261,8 @@ func (l Layer) withNotes(kept, notes idSet) Layer {
 // puts the repository's tree on the same layer, and «Algorithm» leads to the first Start: read as a
 // step, it hides that Start and the whole flowchart looks unreachable. A plain actor the flow comes to
 // is a step drawn by hand and stays, as does one titled Start or End with all it leads to, and the plain
-// actors that lead to such an End: a layer with neither has no flowchart. What no rule can judge stays only where a flowchart is linked to it: the
-// way in may be behind a block closed to the caller.
+// actors that lead to an End: a layer with neither has no flowchart. What no rule can judge stays only
+// where a flowchart is linked to it: the way in may be behind a block closed to the caller.
 func (l Layer) FlowchartsOnly() Layer {
 	l = l.linkedAsides()
 	var from, asides []int64
@@ -275,26 +275,27 @@ func (l Layer) FlowchartsOnly() Layer {
 		}
 	}
 	flow := l.flow()
-	ahead := reach(append(from, l.toPlainEnds(flow)...), ways(flow, onward))
+	ahead := reach(append(from, l.toEnds(flow)...), ways(flow, onward))
 	aside := setOf(asides)
 	before := ways(slices.DeleteFunc(slices.Clone(flow), func(k Link) bool { return !aside[k.Source] }), back)
 	kept := reach(keysOf(ahead), before)
 	return l.part(func(id int64) bool { return kept[id] })
 }
 
-// toPlainEnds is the plain actors a flow leads from to an End drawn by hand: its Start may be missing. It
-// goes back no further than a flowchart block, a Start or a block nobody sees: what stands before those is
-// no step, and a note at the End leads to it from nowhere.
-func (l Layer) toPlainEnds(flow []Link) []int64 {
+// toEnds is the plain actors a flow leads from to an End: the Start may be missing. It goes back no
+// further than any other flowchart block, a Start or a block nobody sees: what stands before those is no
+// step, and a note at the End leads to it from nowhere.
+func (l Layer) toEnds(flow []Link) []int64 {
 	var ends []int64
 	notes := l.notes(flow)
 	first := idSet{}
 	for _, b := range l.Blocks {
-		isTerminal := b.role() == terminal
-		first[b.ID] = b.isDrawn() || b.aside() == Unseen || isTerminal && b.saysStart()
-		if isTerminal && !first[b.ID] {
+		isTerminal := b.aside() == "" && b.role() == terminal
+		if isTerminal && b.saysEnd() && !b.saysStart() {
 			ends = append(ends, b.ID)
+			continue
 		}
+		first[b.ID] = b.isDrawn() || b.aside() == Unseen || isTerminal
 	}
 	return keysOf(reach(ends, ways(without(flow, func(k Link) bool { return first[k.Target] || notes[k.Source] }), back)))
 }
