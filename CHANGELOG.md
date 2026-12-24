@@ -13,6 +13,8 @@
   - New tool group `flowchart`: `flowchart_check` with `layer_get`, `layer_edges_list`, `layer_stats_get` and
     `flowchart_blocks_list`, for the AI Console's long tasks. **An older sim-api relay does not know the name and
     leaves the group out.**
+  - The `ai/long_task/get` contract has `with: ["kindResult"]`, the kind's own result for the UI. `long_task_get` does not
+    offer it: up to 64 KiB would only fill the agent's context.
 
 - `tools/list` of the console profiles is shorter, so a run spends fewer tokens on every model call. It leaves out the
   validator's `x-validation-rules`, bounds no caller comes near, the `Public <method>.` ending, param descriptions that
