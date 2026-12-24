@@ -82,6 +82,10 @@ func TestBrokenRules(t *testing.T) {
 			[]string{"end.missing s2", "path.deadEnd q"}},
 		"a Start with nothing but a note":             {draw([]Block{picture("n"), start("s"), end("e"), start("s2")}, "s>e", "n>s2"), []string{"start.many s2"}},
 		"no End beside an actor that sounds like one": {draw([]Block{start("s"), step("a", "a"), plain("c", "End customer")}, "s>a"), []string{"end.missing", "path.deadEnd a"}},
+		"drawn by hand with no Start": {draw([]Block{plain("a", "Check"), plain("b", "Pay"), plain("c", "Log"), plain("e", "End")}, "a>b", "b>e", "a>c"),
+			[]string{"start.missing", "path.deadEnd c"}},
+		"drawn by hand, a step nothing leads to": {draw([]Block{plain("s", "Start"), plain("a", "Check"), plain("e", "End"), plain("x", "Lost")}, "s>a", "a>e", "x>e"),
+			[]string{"block.unreachable x"}},
 		"next to what no rule sees": {draw([]Block{start("s"), closed("x"), step("a", "a"), step("lost", "lost"), step("after", "after"), end("e")},
 			"s>x", "x>a", "s>e", "lost>after", "after>e"), []string{"path.deadEnd a", "block.unreachable after", "block.unreachable lost"}},
 	} {
@@ -107,6 +111,12 @@ func TestScope(t *testing.T) {
 	byHand := draw([]Block{plain("start", "Start"), block("read", "Read", "data"), plain("charge", "Charge the card"), plain("notify", "Notify"), end("end"), plain("note", "Owner: billing")},
 		"start>read", "read>charge", "charge>notify", "notify>end")
 	same(t, names(byHand, byHand.layer.FlowchartsOnly()), "start read charge notify end")
+
+	// The way back from an End drawn by hand goes past no Start and no closed block, nor through a note at it.
+	mixed := draw([]Block{plain("repo", "owner/calc.py"), terminal("main", "Calc() starts"), plain("add", "Add"), plain("quit", "End"),
+		plain("module", "Module f"), plain("s2", "Start: f"), plain("e2", "End: f"), plain("tree", "Tree"), closed("x"), plain("e3", "End: g"), picture("n"), plain("owner", "Owner")},
+		"repo>main", "main>add", "add>quit", "module>s2", "s2>e2", "tree>x", "x>e3", "n>e2", "n>owner")
+	same(t, names(mixed, mixed.layer.FlowchartsOnly()), "main add quit s2 e2 x e3 n")
 
 	both := draw([]Block{start("a"), end("b"), start("a2"), end("b2"), step("added", "by the fix")}, "a>b", "a2>b2", "a2>added")
 	part, err := both.layer.Scope([]string{"A-b2", "gone"})

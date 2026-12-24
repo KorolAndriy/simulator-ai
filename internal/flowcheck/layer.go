@@ -260,8 +260,8 @@ func (l Layer) withNotes(kept, notes idSet) Layer {
 // FlowchartsOnly is the layer without the plain actors that are no part of a flowchart. A Git import
 // puts the repository's tree on the same layer, and «Algorithm» leads to the first Start: read as a
 // step, it hides that Start and the whole flowchart looks unreachable. A plain actor the flow comes to
-// is a step drawn by hand and stays, as does one titled Start or End with all it leads to: a layer with
-// neither has no flowchart. What no rule can judge stays only where a flowchart is linked to it: the
+// is a step drawn by hand and stays, as does one titled Start or End with all it leads to, and the plain
+// actors that lead to such an End: a layer with neither has no flowchart. What no rule can judge stays only where a flowchart is linked to it: the
 // way in may be behind a block closed to the caller.
 func (l Layer) FlowchartsOnly() Layer {
 	l = l.linkedAsides()
@@ -275,11 +275,28 @@ func (l Layer) FlowchartsOnly() Layer {
 		}
 	}
 	flow := l.flow()
-	ahead := reach(from, ways(flow, onward))
+	ahead := reach(append(from, l.toPlainEnds(flow)...), ways(flow, onward))
 	aside := setOf(asides)
 	before := ways(slices.DeleteFunc(slices.Clone(flow), func(k Link) bool { return !aside[k.Source] }), back)
 	kept := reach(keysOf(ahead), before)
 	return l.part(func(id int64) bool { return kept[id] })
+}
+
+// toPlainEnds is the plain actors a flow leads from to an End drawn by hand: its Start may be missing. It
+// goes back no further than a flowchart block, a Start or a block nobody sees: what stands before those is
+// no step, and a note at the End leads to it from nowhere.
+func (l Layer) toPlainEnds(flow []Link) []int64 {
+	var ends []int64
+	notes := l.notes(flow)
+	first := idSet{}
+	for _, b := range l.Blocks {
+		isTerminal := b.role() == terminal
+		first[b.ID] = b.isDrawn() || b.aside() == Unseen || isTerminal && b.saysStart()
+		if isTerminal && !first[b.ID] {
+			ends = append(ends, b.ID)
+		}
+	}
+	return keysOf(reach(ends, ways(without(flow, func(k Link) bool { return first[k.Target] || notes[k.Source] }), back)))
 }
 
 // Scope is the part of a whole layer that is checked: its flowcharts, or only the ones these actors'
