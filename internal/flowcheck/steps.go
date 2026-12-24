@@ -137,7 +137,7 @@ func (l Layer) apply(steps []Step) Layer {
 			}
 		}
 	}
-	return Layer{Blocks: blocks, Links: links}.part(func(id int64) bool { return !gone[id] })
+	return Layer{Blocks: blocks, Links: links}.part(func(id int64) bool { return !gone[id] }).placed()
 }
 
 // answers are the two answers of a yes-or-no question, in each language a flowchart was met in.

@@ -267,7 +267,84 @@ func verdict(d drawn, approved ...Approved) (Verdict, error) {
 	if err != nil {
 		return Verdict{}, err
 	}
-	return Verify(scope, approved)
+	return Verify(scope, nil, approved)
+}
+
+// Which flowchart is named changes nothing in what the approved steps do to the layer: a block taken off
+// may be all that flowchart is.
+func TestVerifyNamed(t *testing.T) {
+	named := func(d drawn, actorIDs []string, items ...Approved) string {
+		t.Helper()
+		scope, err := d.layer.Scope(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, err := Verify(scope, actorIDs, items)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return jsonOf(v)
+	}
+	const holds = `{"holds":true,"partial":false,"stale":[],"conflicts":[],"newIssues":[]}`
+	const unseen = `{"holds":false,"partial":true,"stale":[],"conflicts":[],"newIssues":[]}`
+	apart := draw([]Block{start("s"), step("a", "a"), end("e"), step("w", "w"), closed("x"), step("y", "y")}, "s>a", "a>e", "x>y")
+	off := Approved{"r1", []Step{{Op: opRemove, Actor: "A-w", Title: "w"}}}
+	same(t, named(apart, []string{"A-w"}, off), holds)
+	same(t, named(apart, []string{"A-y"}, off), unseen)
+	same(t, named(apart, nil, off), unseen)
+	// The steps name a flowchart with a closed block, the caller another.
+	same(t, named(apart, []string{"A-w"}, Approved{"s1", []Step{{Op: opRename, Actor: "A-y", Title: "y", To: "z"}}}), unseen)
+	same(t, named(apart, []string{"gone"}, Approved{"r1", []Step{{Op: opRemove, Actor: "A-gone"}}}),
+		`{"holds":false,"partial":false,"stale":["r1"],"conflicts":[],"newIssues":[]}`)
+
+	held := 0
+	for seed := 1; seed <= 400; seed++ {
+		d := drawAny(dice(seed))
+		r, _ := d.checked(t)
+		for _, item := range r.Items {
+			if len(item.Steps) == 0 {
+				continue
+			}
+			held++
+			items := Approved{item.ID, item.Steps}
+			if got := named(d, []string{item.Blocks[0].ActorID}, items); got != holds || named(d, nil, items) != holds {
+				t.Fatalf("seed %d, %s of %v: %s", seed, item.RuleID, item.Blocks, got)
+			}
+		}
+	}
+	if held < 100 {
+		t.Errorf("only %d fixes were judged", held)
+	}
+}
+
+// A plain actor is an End by its place, so a step that changes the block before it does not change the
+// End, and one that takes the only way on from a step titled so makes it an End.
+func TestPlaceAfterSteps(t *testing.T) {
+	d := draw([]Block{start("s"), plain("p", "Pack"), step("a", "Continue"), plain("e", "End of the day"), plain("late", "Lock up")}, "s>p", "p>a", "a>e")
+	same(t, d.told(t), []string{})
+	r, dropped := d.checked(t, `{"kind":"remove","actor":"A-a"}`, `{"kind":"merge","keep":"A-p","drops":["A-a"],"title":"Pack and go on"}`,
+		`{"kind":"rename","actor":"A-e","title":"Day over"}`)
+	same(t, len(r.Items), 2)
+	same(t, dropped, []Dropped{{"3", Breaks}})
+	for _, item := range r.Items {
+		if v, err := verdict(d, Approved{item.ID, item.Steps}); err != nil || !v.Holds {
+			t.Errorf("%s: %+v %v", item.RuleID, v, err)
+		}
+		scope, err := d.layer.Scope(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		written := scope.apply(item.Steps)
+		if now, err := written.Scope(nil); err != nil || len(check(now, false).issues) > 0 {
+			t.Errorf("%s, written: %+v %v", item.RuleID, check(now, false).issues, err)
+		}
+	}
+	timer := draw([]Block{start("s"), choice("d", "ok?"), plain("x", "Stop the timer"), end("e")}, "s>d", "d>x:yes", "d>e:no", "x>e")
+	r, _ = timer.checked(t)
+	same(t, r.Ends, []int64{timer.id("e")})
+	if v, err := verdict(timer, Approved{"s1", []Step{unlinkStep("A-x", "A-e")}}); err != nil || !v.Holds {
+		t.Errorf("a step that is an End now: %+v %v", v, err)
+	}
 }
 
 func TestVerify(t *testing.T) {
@@ -353,6 +430,10 @@ func TestVerifyTogether(t *testing.T) {
 	insert := Approved{"s2", r.Items[1].Steps}
 	oneBranch := approve(r, "r1")
 	same(t, told(branch, []Approved{insert}), `{"holds":true,"partial":false,"stale":[],"conflicts":[],"newIssues":[]}`)
+	// Another answer of the same words is no sign that the insert is done.
+	twice := draw([]Block{start("s"), choice("d", "ok?"), step("a", "a"), step("b", "b"), end("e")}, "s>d", "d>a:yes", "d>b:yes", "a>e", "b>e")
+	r, _ = twice.checked(t, `{"kind":"insert","from":"A-d","to":"A-a","title":"Notify","role":"process"}`)
+	same(t, told(twice, approve(r, "s1")), `{"holds":true,"partial":false,"stale":[],"conflicts":[],"newIssues":[]}`)
 	done := branch
 	done.layer.Blocks = append(slices.Clone(branch.layer.Blocks), Block{ID: 6, ActorID: "A-new", Title: "Refuse", BlockID: "process"})
 	done.layer.Links = append(slices.Clone(branch.layer.Links), Link{ID: 2000, Source: 2, Target: 6, Label: "No"}, Link{ID: 2001, Source: 6, Target: 5})

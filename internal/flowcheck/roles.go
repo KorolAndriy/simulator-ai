@@ -95,8 +95,13 @@ func (b Block) blockID() string { return strings.ToLower(b.BlockID) }
 // isDrawn reports a block of the platform's or the workspace's flowchart blocks.
 func (b Block) isDrawn() bool { return b.BlockID != "" && b.aside() != Foreign }
 
-// isPlainTerminal reports a plain actor drawn as a Start or an End. Any actor's title may begin with
-// such a word («End customer»): it takes the word alone, or the flow between it and a flowchart block.
+// soundsTerminal reports a plain actor whose title only begins like a Start's or an End's: its place tells.
+func (b Block) soundsTerminal() bool {
+	return b.BlockID == "" && b.aside() == "" && (beginsWith(b.Title, startWords) || beginsWith(b.Title, endWords)) &&
+		!named(b.Title, startWords) && !named(b.Title, endWords)
+}
+
+// isPlainTerminal reports a plain actor drawn as a Start or an End: by the word alone, or by its place.
 func (b Block) isPlainTerminal() bool {
 	return b.BlockID == "" && (named(b.Title, startWords) || named(b.Title, endWords) ||
 		b.Opens && beginsWith(b.Title, startWords) || b.Closes && beginsWith(b.Title, endWords))

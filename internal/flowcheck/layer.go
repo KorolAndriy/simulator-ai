@@ -43,7 +43,7 @@ type Block struct {
 	// Linked: some link of the layer joins it, even one no flow goes along or whose other end is not
 	// checked. Calls: one of them is «calls».
 	Linked, Calls bool
-	// Opens: the flow goes from it to a flowchart block. Closes: it comes to it from one.
+	// Opens and Closes: it stands where a Start or an End would (Layer.placed).
 	Opens, Closes bool
 }
 
@@ -303,7 +303,7 @@ func (l Layer) toEnds(flow []Link) []int64 {
 // Scope is the part of a whole layer that is checked: its flowcharts, or only the ones these actors'
 // blocks are of.
 func (l Layer) Scope(actorIDs []string) (Layer, error) {
-	l = l.marked().FlowchartsOnly()
+	l = l.marked().linkedAsides().placed().FlowchartsOnly()
 	if len(actorIDs) == 0 {
 		return l, nil
 	}
@@ -336,12 +336,51 @@ func (l Layer) marked() Layer {
 		source.Linked, target.Linked = true, true
 		if !k.isFlow() {
 			source.Calls, target.Calls = true, true
-			continue
 		}
-		source.Opens = source.Opens || target.isDrawn()
-		target.Closes = target.Closes || source.isDrawn()
 	}
 	return Layer{Blocks: blocks, Links: l.Links}
+}
+
+// placed is the layer with its plain actors told by their place. A title that only begins like a Start's
+// or an End's is any actor's («End customer»), so it takes a flowchart around it, one with a flowchart
+// block or a Start or an End named so: the flow of one comes to an End, and nothing leaves it; a Start
+// leads to a step of one, and the flow of none comes to it. A step changes the place of others, so the
+// layer it leaves is told anew.
+func (l Layer) placed() Layer {
+	l.Blocks = slices.Clone(l.Blocks)
+	unsure := false
+	for i := range l.Blocks {
+		b := &l.Blocks[i]
+		b.Opens, b.Closes = false, false
+		unsure = unsure || b.soundsTerminal()
+	}
+	if !unsure {
+		return l
+	}
+	leads, flow := l.leads(), l.flow()
+	var sure, steps []int64
+	starts := idSet{}
+	for _, b := range l.Blocks {
+		isTerminal := b.aside() == "" && b.role() == terminal
+		if !b.isDrawn() && !isTerminal {
+			continue
+		}
+		sure = append(sure, b.ID)
+		if isTerminal && !b.saysEnd() && (b.saysStart() || len(leads[b.ID]) > 0) {
+			starts[b.ID] = true
+		} else {
+			steps = append(steps, b.ID)
+		}
+	}
+	entered := reach(sure, ways(flow, onward))
+	// What leads to a Start is before the flowchart: the tree a Git import draws.
+	before := reach(steps, ways(without(flow, func(k Link) bool { return starts[k.Target] }), back))
+	for i := range l.Blocks {
+		if b := &l.Blocks[i]; b.soundsTerminal() {
+			b.Opens, b.Closes = before[b.ID] && !entered[b.ID], entered[b.ID] && len(leads[b.ID]) == 0
+		}
+	}
+	return l
 }
 
 // linkedAsides drops a block no rule can judge unless a link joins it to something, and every link

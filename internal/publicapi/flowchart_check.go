@@ -65,15 +65,18 @@ func (c *Client) CheckFlowchart(ctx context.Context, in FlowchartCheckInput) (Fl
 	if err != nil {
 		return out, err
 	}
-	if layer, err = layer.Scope(in.ActorIDs); err != nil {
-		return out, err
-	}
 	if len(in.Approved) > 0 {
-		verdict, err := flowcheck.Verify(layer, in.Approved)
+		if layer, err = layer.Scope(nil); err != nil {
+			return out, err
+		}
+		verdict, err := flowcheck.Verify(layer, in.ActorIDs, in.Approved)
 		if err != nil {
 			return out, err
 		}
 		return FlowchartCheck{Verdict: &verdict}, nil
+	}
+	if layer, err = layer.Scope(in.ActorIDs); err != nil {
+		return out, err
 	}
 	list, dropped := flowcheck.Check(layer, in.Suggestions)
 	return FlowchartCheck{KindResult: &list, Dropped: dropped}, nil

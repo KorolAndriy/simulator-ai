@@ -89,6 +89,13 @@ func TestBrokenRules(t *testing.T) {
 		"a plain actor into a drawn End": {draw([]Block{start("s"), end("e"), plain("x", "Read")}, "s>e", "x>e"), []string{"block.unreachable x"}},
 		"drawn by hand, a step nothing leads to": {draw([]Block{plain("s", "Start"), plain("a", "Check"), plain("e", "End"), plain("x", "Lost")}, "s>a", "a>e", "x>e"),
 			[]string{"block.unreachable x"}},
+		"an End by its place, no block before it": {draw([]Block{start("s"), step("a", "a"), plain("c", "Close"), plain("e", "End of the day")}, "s>a", "a>c", "c>e"), []string{}},
+		"two Ends by their place":                 {draw([]Block{plain("s", "Start"), choice("d", "ok?"), plain("e1", "End 1"), plain("c", "Close"), plain("e2", "End 2")}, "s>d", "d>e1:yes", "d>c:no", "c>e2"), []string{}},
+		"Ends of a flowchart drawn by hand":       {draw([]Block{plain("s", "Start"), plain("c", "Check"), plain("e1", "End 1"), plain("e2", "End 2")}, "s>c", "c>e1", "c>e2"), []string{}},
+		"a step that sounds like a Start":         {draw([]Block{start("s"), plain("d", "Start delivery"), step("a", "a"), end("e")}, "s>d", "d>a", "a>e"), []string{}},
+		"a step that sounds like an End":          {draw([]Block{start("s"), step("a", "a"), plain("x", "Stop the timer"), end("e")}, "s>a", "a>x", "x>e"), []string{}},
+		"a Start by its place, after the tree":    {draw([]Block{plain("m", "Module"), plain("s", "Start of the day"), plain("o", "Open"), step("a", "a"), end("e")}, "m>s", "s>o", "o>a", "a>e"), []string{}},
+		"an End by its place, with a note":        {draw([]Block{start("s"), step("a", "a"), plain("e", "End of the day"), picture("n")}, "s>a", "a>e", "e>n"), []string{}},
 		"next to what no rule sees": {draw([]Block{start("s"), closed("x"), step("a", "a"), step("lost", "lost"), step("after", "after"), end("e")},
 			"s>x", "x>a", "s>e", "lost>after", "after>e"), []string{"path.deadEnd a", "block.unreachable after", "block.unreachable lost"}},
 	} {
@@ -120,6 +127,20 @@ func TestScope(t *testing.T) {
 		plain("module", "Module f"), plain("s2", "Start: f"), plain("e2", "End: f"), plain("tree", "Tree"), closed("x"), plain("e3", "End: g"), picture("n"), plain("owner", "Owner")},
 		"repo>main", "main>add", "add>quit", "module>s2", "s2>e2", "tree>x", "x>e3", "n>e2", "n>owner")
 	same(t, names(mixed, mixed.layer.FlowchartsOnly()), "main add quit s2 e2 x e3 n")
+
+	// Actors that only sound like a Start or an End, and a picture that does, make no flowchart.
+	for _, d := range []drawn{
+		draw([]Block{plain("c", "Customer"), plain("o", "Order"), plain("e", "End customer")}, "c>o", "o>e"),
+		draw([]Block{plain("p", "Start page"), plain("o", "Order")}, "p>o"),
+		draw([]Block{plain("c", "Customer"), plain("o", "Order"), {ActorID: "n", Title: "Stop", Aside: Foreign}}, "c>o", "o>n"),
+	} {
+		r, _ := d.checked(t)
+		same(t, r.Counts, Counts{})
+	}
+	tree := draw([]Block{plain("p", "Start page"), plain("al", "Algorithm"), terminal("main", "Calc() starts"), end("e")}, "p>al", "al>main", "main>e")
+	if whole, err := tree.layer.Scope(nil); err != nil || names(tree, whole) != "main e" {
+		t.Errorf("%s %v", names(tree, whole), err)
+	}
 
 	both := draw([]Block{start("a"), end("b"), start("a2"), end("b2"), step("added", "by the fix")}, "a>b", "a2>b2", "a2>added")
 	part, err := both.layer.Scope([]string{"A-b2", "gone"})

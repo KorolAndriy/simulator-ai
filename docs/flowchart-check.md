@@ -14,17 +14,21 @@ configuration.
 | `layerId`, `suggestions` (up to 20) | the same list with the suggestions that fit, and `dropped [{id, reason}]` |
 | `layerId`, `approved [{id, steps}]` | `holds`, `partial`, `stale`, `conflicts`, `newIssues`: whether all of them can be carried out together |
 
-`actorIds` (up to 50) narrows any of them to the flowcharts these blocks belong to. Arguments take at most 64 KiB.
+`actorIds` (up to 50) narrows any of them to the flowcharts these blocks belong to; `approved` is judged on the whole
+layer all the same, and then they only tell which flowcharts must be seen whole (`partial`). Arguments take at most
+64 KiB.
 
 ## What is a flowchart
 
 Blocks joined by edges in any direction; an edge labelled «calls» / «викликає» leads to another flowchart and is no
 step. A plain actor counts only where a flowchart leads to it, where it leads to an End, or as a Start or an End drawn
 by hand: titled with that word alone or before a colon (`End`, `End: refused`), or only beginning with it
-(`End of the day`) and linked with a flowchart block, a Start to it and an End from it. A layer with neither a flowchart block nor such an actor has no
-flowchart: `counts.flowcharts` is 0. Pictures, notes, holes and signs of the actor graph are never judged. One the flow
-passes through is a part of the way; one that only points at blocks, or is pointed at, joins no flowcharts and is no way on. A block closed to the caller, and a
-reference to another page, may hide the algorithm's beginning, end or way on, so nothing beside them is called an error for it.
+(`End of the day`) and standing in its place: the flow of a flowchart comes to such an End and nothing leaves it; such a
+Start leads to a flowchart's step and no flow of one comes to it. A layer with neither a flowchart block nor an actor
+titled with the word alone has no flowchart: `counts.flowcharts` is 0. Pictures, notes, holes and signs of the actor
+graph are never judged. One the flow passes through is a part of the way; one that only points at blocks, or is pointed
+at, joins no flowcharts and is no way on. A block closed to the caller, and a reference to another page, may hide the
+algorithm's beginning, end or way on, so nothing beside them is called an error for it.
 
 A block's role is read from a title prefix (`Decision: …`, as the Git import writes), then its `blockId`, then that
 id's title in the workspace's catalog.

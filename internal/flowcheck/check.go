@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -434,11 +435,11 @@ type NewIssue struct {
 // maxNewIssues bounds the errors, and the pairs, a verdict lists: one is enough to write nothing.
 const maxNewIssues = 20
 
-// Verify judges the approved items together on a scope of a layer, before the first of them is
-// written.
-func Verify(l Layer, approved []Approved) (Verdict, error) {
+// Verify judges the approved items together, before the first of them is written. The layer is the
+// whole one (Scope of no actors): on the flowcharts of actorIDs alone a block taken off may be the last.
+// Those, and the ones the steps name, only tell whether what matters is seen.
+func Verify(l Layer, actorIDs []string, approved []Approved) (Verdict, error) {
 	v := UnreadVerdict()
-	v.Partial = l.Closed()
 	for _, item := range approved {
 		if item.ID == "" || len(item.Steps) == 0 {
 			return v, fmt.Errorf("approved item %q: id and steps are required", item.ID)
@@ -449,6 +450,14 @@ func Verify(l Layer, approved []Approved) (Verdict, error) {
 			}
 		}
 	}
+	seen := l
+	if len(actorIDs) > 0 {
+		for _, item := range approved {
+			actorIDs = slices.AppendSeq(slices.Clip(actorIDs), maps.Keys(touched(item.Steps).uses))
+		}
+		seen, _ = l.around(actorIDs)
+	}
+	v.Partial = seen.Closed()
 	a := check(l, false)
 	if a == nil {
 		a = &audit{}
@@ -496,13 +505,15 @@ func Verify(l Layer, approved []Approved) (Verdict, error) {
 }
 
 // answered: the decision gives this answer already, on a way these steps leave as it is. A step that
-// leads it to a new block was carried out then: the block is on the layer, under an id of its own.
+// leads it to a new block was carried out then: the block is on the layer, under an id of its own. Steps
+// that also take a link of the decision away need no such sign: carried out, they miss that link.
 func (p *plane) answered(from Block, label string, steps []Step) bool {
 	said := func(label string) string { return strings.ToLower(strings.TrimSpace(label)) }
-	return from.role() == decision && said(label) != "" && slices.ContainsFunc(p.leads[from.ID], func(k Link) bool {
+	isUnlinked := slices.ContainsFunc(steps, func(s Step) bool { return s.Op == opUnlink && s.From == from.ActorID })
+	return from.role() == decision && said(label) != "" && !isUnlinked && slices.ContainsFunc(p.leads[from.ID], func(k Link) bool {
 		to := p.blocks[k.Target].ActorID
 		return said(k.Label) == said(label) && !slices.ContainsFunc(steps, func(s Step) bool {
-			return (s.Op == opUnlink || s.Op == opLabel) && s.From == from.ActorID && s.To == to || s.Op == opRemove && s.Actor == to
+			return s.Op == opLabel && s.From == from.ActorID && s.To == to || s.Op == opRemove && s.Actor == to
 		})
 	})
 }
