@@ -284,18 +284,36 @@ func (l Layer) FlowchartsOnly() Layer {
 
 // toEnds is the plain actors a flow leads from to an End: the Start may be missing. It goes back no
 // further than any other flowchart block, a Start or a block nobody sees: what stands before those is no
-// step, and a note at the End leads to it from nowhere.
+// step, and a note at the End leads to it from nowhere. A terminal block with a title of its own that
+// nothing leaves is an End here only on a layer whose other flowchart blocks are such Ends too: beside a
+// flowchart it may as well be a Start somebody cut off, with the tree of a Git import before it.
 func (l Layer) toEnds(flow []Link) []int64 {
-	var ends []int64
-	notes := l.notes(flow)
+	var ends, titled []int64
+	notes, leads := l.notes(flow), l.leads()
 	first := idSet{}
+	onlyEnds := true
 	for _, b := range l.Blocks {
 		isTerminal := b.aside() == "" && b.role() == terminal
 		if isTerminal && b.saysEnd() && !b.saysStart() {
 			ends = append(ends, b.ID)
+			onlyEnds = onlyEnds && len(leads[b.ID]) == 0
 			continue
 		}
-		first[b.ID] = b.isDrawn() || b.aside() == Unseen || isTerminal
+		if !b.isDrawn() && b.aside() != Unseen && !isTerminal {
+			continue
+		}
+		first[b.ID] = true
+		if isTerminal && !b.saysStart() && len(leads[b.ID]) == 0 {
+			titled = append(titled, b.ID)
+		} else {
+			onlyEnds = false
+		}
+	}
+	if onlyEnds {
+		ends = append(ends, titled...)
+		for _, id := range titled {
+			delete(first, id)
+		}
 	}
 	return keysOf(reach(ends, ways(without(flow, func(k Link) bool { return first[k.Target] || notes[k.Source] }), back)))
 }
@@ -344,8 +362,8 @@ func (l Layer) marked() Layer {
 // placed is the layer with its plain actors told by their place. A title that only begins like a Start's
 // or an End's is any actor's («End customer»), so it takes a flowchart around it, one with a flowchart
 // block or a Start or an End named so: the flow of one comes to an End, and nothing leaves it; a Start
-// leads to a step of one, and the flow of none comes to it. A step changes the place of others, so the
-// layer it leaves is told anew.
+// leads to a step of one, and the flow of none comes to it, nor that of another such Start. A step changes
+// the place of others, so the layer it leaves is told anew.
 func (l Layer) placed() Layer {
 	l.Blocks = slices.Clone(l.Blocks)
 	unsure := false
@@ -380,7 +398,53 @@ func (l Layer) placed() Layer {
 			b.Opens, b.Closes = before[b.ID] && !entered[b.ID], entered[b.ID] && len(leads[b.ID]) == 0
 		}
 	}
+	// These are no sure blocks, so that one of them comes to another was not seen yet.
+	var opening []int64
+	for _, b := range l.Blocks {
+		if b.Opens && beginsWith(b.Title, startWords) {
+			opening = append(opening, b.ID)
+		}
+	}
+	if len(opening) > 1 {
+		first, isOpening := firstOf(opening, flow), setOf(opening)
+		for i := range l.Blocks {
+			b := &l.Blocks[i]
+			b.Opens = b.Opens && (first[b.ID] || !isOpening[b.ID])
+		}
+	}
 	return l
+}
+
+// firstOf is the blocks of these that no other of them leads to; two in one loop lead to each other, and
+// neither is before the other. Loops are found whole, so each link is walked once however many there are.
+func firstOf(ids []int64, flow []Link) idSet {
+	order := farthestFirst(ids, ways(flow, onward))
+	ahead := setOf(order)
+	before := ways(without(flow, func(k Link) bool { return !ahead[k.Source] }), back)
+	first, loopOf := idSet{}, map[int64]int64{}
+	for _, root := range order {
+		if _, known := loopOf[root]; known {
+			continue
+		}
+		// In this order whatever leads to root and is of no loop yet is of root's own.
+		loop := []int64{root}
+		loopOf[root] = root
+		isFirst := true
+		for i := 0; i < len(loop); i++ {
+			for _, from := range before[loop[i]] {
+				of, known := loopOf[from]
+				if !known {
+					loopOf[from] = root
+					loop = append(loop, from)
+				}
+				isFirst = isFirst && (!known || of == root)
+			}
+		}
+		for _, id := range loop {
+			first[id] = isFirst
+		}
+	}
+	return first
 }
 
 // linkedAsides drops a block no rule can judge unless a link joins it to something, and every link

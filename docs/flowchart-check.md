@@ -24,7 +24,7 @@ Blocks joined by edges in any direction; an edge labelled «calls» / «викл
 step. A plain actor counts only where a flowchart leads to it, where it leads to an End, or as a Start or an End drawn
 by hand: titled with that word alone or before a colon (`End`, `End: refused`), or only beginning with it
 (`End of the day`) and standing in its place: the flow of a flowchart comes to such an End and nothing leaves it; such a
-Start leads to a flowchart's step and no flow of one comes to it. A layer with neither a flowchart block nor an actor
+Start leads to a flowchart's step and no flow of one comes to it, nor that of another such Start. A layer with neither a flowchart block nor an actor
 titled with the word alone has no flowchart: `counts.flowcharts` is 0. Pictures, notes, holes and signs of the actor
 graph are never judged. One the flow passes through is a part of the way; one that only points at blocks, or is pointed
 at, joins no flowcharts and is no way on. A block closed to the caller, and a reference to another page, may hide the
@@ -92,6 +92,6 @@ flowcharts, or three items that only fail together, are not in the list.
 
 - `stale`: items that no longer fit the layer or are done already; the rest is judged without them.
 - `conflicts`: pairs of the rest that undo each other; `newIssues` is not judged then.
-- `newIssues`: the errors the rest would leave, a block still to be created named `<item id>:<key>`; `layer.empty` — no
+- `newIssues`: the errors the rest would leave anywhere on the layer, a block still to be created named `<item id>:<key>`; `layer.empty` — no
   block of a flowchart would be left.
 - `holds: false` with neither, and `partial: false`: every item is stale, nothing is left to apply.

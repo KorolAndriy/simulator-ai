@@ -309,7 +309,7 @@ type part struct {
 
 // partOf is the flowcharts these changes are made in: what stands in the others does not depend on
 // them, and a layer may hold hundreds. One that stands apart may be the End of any of them: it is always
-// among them, and a change of it is judged on them all.
+// among them, and a change of it is judged on them all, as is one that leaves such a block (newIssues).
 func (p *plane) partOf(changes [][]Step) *part {
 	charts := p.chartsOf(slices.Concat(changes...))
 	apart := func(key int64) bool { return p.loose[key] || !p.joined[key] }
@@ -354,11 +354,26 @@ func (p *plane) newIssues(changes ...[]Step) ([]issue, Layer) {
 		steps = joinSteps(changes, nil)
 	}
 	fresh, after := p.freshIn(p.partOf(changes), steps)
-	if len(fresh) > 0 {
+	if len(fresh) > 0 || p.leavesApart(after) {
 		// A cut-off piece that is taken off leaves its part empty, or with a lone End, and the layer whole.
 		return p.freshIn(p.judged(p.all), steps)
 	}
 	return fresh, after
+}
+
+// leavesApart reports a Start, an End or an unseen block that stands apart after the steps and did not
+// before them: from then on it counts for every flowchart of the layer (loose).
+func (p *plane) leavesApart(after Layer) bool {
+	flow := after.flow()
+	notes, joined := after.notes(flow), idSet{}
+	for _, k := range flow {
+		if !notes[k.Source] && !notes[k.Target] {
+			joined[k.Source], joined[k.Target] = true, true
+		}
+	}
+	return slices.ContainsFunc(after.Blocks, func(b Block) bool {
+		return (b.role() == terminal || b.aside() == Unseen) && !joined[b.ID] && !p.loose[p.keys[b.ID]]
+	})
 }
 
 func (p *plane) freshIn(part *part, steps []Step) ([]issue, Layer) {

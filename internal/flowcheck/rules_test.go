@@ -89,13 +89,20 @@ func TestBrokenRules(t *testing.T) {
 		"a plain actor into a drawn End": {draw([]Block{start("s"), end("e"), plain("x", "Read")}, "s>e", "x>e"), []string{"block.unreachable x"}},
 		"drawn by hand, a step nothing leads to": {draw([]Block{plain("s", "Start"), plain("a", "Check"), plain("e", "End"), plain("x", "Lost")}, "s>a", "a>e", "x>e"),
 			[]string{"block.unreachable x"}},
-		"an End by its place, no block before it": {draw([]Block{start("s"), step("a", "a"), plain("c", "Close"), plain("e", "End of the day")}, "s>a", "a>c", "c>e"), []string{}},
-		"two Ends by their place":                 {draw([]Block{plain("s", "Start"), choice("d", "ok?"), plain("e1", "End 1"), plain("c", "Close"), plain("e2", "End 2")}, "s>d", "d>e1:yes", "d>c:no", "c>e2"), []string{}},
-		"Ends of a flowchart drawn by hand":       {draw([]Block{plain("s", "Start"), plain("c", "Check"), plain("e1", "End 1"), plain("e2", "End 2")}, "s>c", "c>e1", "c>e2"), []string{}},
-		"a step that sounds like a Start":         {draw([]Block{start("s"), plain("d", "Start delivery"), step("a", "a"), end("e")}, "s>d", "d>a", "a>e"), []string{}},
-		"a step that sounds like an End":          {draw([]Block{start("s"), step("a", "a"), plain("x", "Stop the timer"), end("e")}, "s>a", "a>x", "x>e"), []string{}},
-		"a Start by its place, after the tree":    {draw([]Block{plain("m", "Module"), plain("s", "Start of the day"), plain("o", "Open"), step("a", "a"), end("e")}, "m>s", "s>o", "o>a", "a>e"), []string{}},
-		"an End by its place, with a note":        {draw([]Block{start("s"), step("a", "a"), plain("e", "End of the day"), picture("n")}, "s>a", "a>e", "e>n"), []string{}},
+		"an End by its place, no block before it":  {draw([]Block{start("s"), step("a", "a"), plain("c", "Close"), plain("e", "End of the day")}, "s>a", "a>c", "c>e"), []string{}},
+		"two Ends by their place":                  {draw([]Block{plain("s", "Start"), choice("d", "ok?"), plain("e1", "End 1"), plain("c", "Close"), plain("e2", "End 2")}, "s>d", "d>e1:yes", "d>c:no", "c>e2"), []string{}},
+		"Ends of a flowchart drawn by hand":        {draw([]Block{plain("s", "Start"), plain("c", "Check"), plain("e1", "End 1"), plain("e2", "End 2")}, "s>c", "c>e1", "c>e2"), []string{}},
+		"a step that sounds like a Start":          {draw([]Block{start("s"), plain("d", "Start delivery"), step("a", "a"), end("e")}, "s>d", "d>a", "a>e"), []string{}},
+		"a step that sounds like an End":           {draw([]Block{start("s"), step("a", "a"), plain("x", "Stop the timer"), end("e")}, "s>a", "a>x", "x>e"), []string{}},
+		"a Start by its place, after the tree":     {draw([]Block{plain("m", "Module"), plain("s", "Start of the day"), plain("o", "Open"), step("a", "a"), end("e")}, "m>s", "s>o", "o>a", "a>e"), []string{}},
+		"a step that sounds like a Start, by hand": {draw([]Block{plain("d", "Start delivery"), plain("p", "Pack"), plain("s", "Start of the day"), plain("e", "End")}, "s>p", "p>d", "d>e"), []string{}},
+		"two Starts by their place":                {draw([]Block{plain("s", "Start of the day"), plain("n", "Start of the night"), plain("p", "Pack"), plain("e", "End")}, "s>p", "n>p", "p>e"), []string{"start.many n"}},
+		"Starts by their place in one loop":        {draw([]Block{plain("s", "Start of the day"), plain("d", "Start delivery"), plain("e", "End")}, "s>d", "d>s", "d>e"), []string{"start.many s"}},
+		"by hand but for an End with a title":      {draw([]Block{plain("a", "Read"), plain("b", "Check"), block("e", "Order shipped", "startStop")}, "a>b", "b>e"), []string{"start.missing"}},
+		"an owner at an End with a title":          {draw([]Block{start("s"), step("a", "a"), block("e", "Order shipped", "startStop"), plain("o", "Owner"), plain("t", "Team")}, "s>a", "a>e", "o>e", "o>t"), []string{}},
+		"an actor at both ends with titles":        {draw([]Block{plain("o", "Order"), block("s", "Order created", "startStop"), step("a", "a"), block("e", "Order shipped", "startStop")}, "s>a", "a>e", "o>s", "o>e"), []string{}},
+		"a cut-off Start after the tree":           {draw([]Block{plain("repo", "repo"), plain("code", "code"), plain("al", "Algorithm"), block("m", "Calc() starts", "startStop"), step("a", "a"), end("e")}, "repo>al", "repo>code", "al>m", "a>e"), []string{"start.missing", "block.isolated m"}},
+		"an End by its place, with a note":         {draw([]Block{start("s"), step("a", "a"), plain("e", "End of the day"), picture("n")}, "s>a", "a>e", "e>n"), []string{}},
 		"next to what no rule sees": {draw([]Block{start("s"), closed("x"), step("a", "a"), step("lost", "lost"), step("after", "after"), end("e")},
 			"s>x", "x>a", "s>e", "lost>after", "after>e"), []string{"path.deadEnd a", "block.unreachable after", "block.unreachable lost"}},
 	} {
@@ -224,6 +231,34 @@ func TestRulesByDefinition(t *testing.T) {
 		}
 		if !slices.Equal(got, want) || !slices.Equal(loops, stuck) {
 			t.Fatalf("seed %d: %v\ngot  %v, loops %v\nwant %v, loops %v", seed, links, got, loops, want, stuck)
+		}
+	}
+}
+
+// By the definition, a walk from each: a block is first when whatever leads to it is led to by it.
+func TestFirstOf(t *testing.T) {
+	for seed := 1; seed <= 500; seed++ {
+		roll := dice(seed)
+		count := 2 + roll(9)
+		var links []Link
+		for range roll(2 * count) {
+			links = append(links, Link{Source: int64(1 + roll(count)), Target: int64(1 + roll(count))})
+		}
+		var ids []int64
+		for id := range int64(count) {
+			if roll(2) == 0 {
+				ids = append(ids, id+1)
+			}
+		}
+		next := ways(links, onward)
+		first := firstOf(ids, links)
+		for _, id := range ids {
+			want := !slices.ContainsFunc(ids, func(other int64) bool {
+				return reach([]int64{other}, next)[id] && !reach([]int64{id}, next)[other]
+			})
+			if first[id] != want {
+				t.Fatalf("seed %d: %d of %v in %v: first %v, want %v", seed, id, ids, links, first[id], want)
+			}
 		}
 	}
 }

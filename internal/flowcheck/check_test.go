@@ -317,6 +317,25 @@ func TestVerifyNamed(t *testing.T) {
 	}
 }
 
+// A Start the steps leave linked to nothing counts for every flowchart of the layer, the ones they do not
+// touch too.
+func TestVerifyWholeLayer(t *testing.T) {
+	d := draw([]Block{start("s"), step("a", "Pack"), end("e"), step("draft", "Draft"), start("s2")}, "s>a", "a>e", "draft>s2")
+	v, err := verdict(d, Approved{"s1", []Step{{Op: opRemove, Actor: "A-draft", Title: "Draft"}}})
+	if err != nil || v.Holds || len(v.NewIssues) != 1 || v.NewIssues[0].RuleID != StartMany {
+		t.Errorf("a Start left apart: %+v %v", v, err)
+	}
+	if _, dropped := d.checked(t, `{"kind":"remove","actor":"A-draft"}`); len(dropped) != 1 || dropped[0].Reason != Breaks {
+		t.Errorf("offered all the same: %v", dropped)
+	}
+	// The first Start of the layer: the errors of the flowchart beside it are told by another rule then, and
+	// are no new ones.
+	d = draw([]Block{step("a", "Order received"), step("p", "Pack"), end("e"), step("x", "x"), step("y", "y")}, "a>p", "p>e", "x>y")
+	if v, err = verdict(d, Approved{"s1", []Step{{Op: opRetype, Actor: "A-a", Title: "Order received", Role: "start"}}}); err != nil || !v.Holds {
+		t.Errorf("a Start the layer did not have: %+v %v", v, err)
+	}
+}
+
 // A plain actor is an End by its place, so a step that changes the block before it does not change the
 // End, and one that takes the only way on from a step titled so makes it an End.
 func TestPlaceAfterSteps(t *testing.T) {
@@ -521,10 +540,8 @@ func TestFixesMakeNoError(t *testing.T) {
 	}
 }
 
-// Judging only the flowcharts a change is made in finds what judging the whole layer does. Two
-// cases aside, where the whole layer would tell of errors in flowcharts nobody touched: a Start or an
-// End the change leaves linked to nothing, which counts for every one of them, and the layer's only
-// Start gone.
+// Judging only the flowcharts a change is made in finds what judging the whole layer does. One case
+// aside, where the whole layer would tell of errors in flowcharts nobody touched: its only Start gone.
 func TestPartIsEnough(t *testing.T) {
 	tried, broken := 0, 0
 	for seed := 1; seed <= 3000; seed++ {
@@ -545,12 +562,6 @@ func TestPartIsEnough(t *testing.T) {
 				continue
 			}
 			changed := p.layer.apply(made.steps)
-			linked := ways(changed.flow(), both)
-			if slices.ContainsFunc(changed.Blocks, func(b Block) bool {
-				return b.role() == terminal && len(linked[b.ID]) == 0 && len(p.out[b.ID])+len(p.in[b.ID]) > 0
-			}) {
-				continue
-			}
 			after := check(changed, false)
 			if len(after.starts) == 0 && len(p.audit.starts) > 0 {
 				continue
