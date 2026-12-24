@@ -22,6 +22,8 @@ const (
 	DecisionDuplicate  = "decision.duplicate"
 	LoopNoExit         = "loop.noExit"
 	BlockWrongType     = "block.wrongType"
+	// LayerEmpty is no rule of a flowchart: a change would leave none.
+	LayerEmpty = "layer.empty"
 )
 
 var rules = map[string]struct{ breaks, changes bool }{
@@ -45,6 +47,50 @@ func (i issue) key() string { return fmt.Sprint(i.rule, i.blocks) }
 
 func (i issue) isMissing() bool { return i.rule == StartMissing || i.rule == EndMissing }
 
+// errata is what is wrong already, to tell what a change adds. The same error may name other blocks
+// after it: of a missing Start or End and of the Starts that are too many only the number counts, and a
+// loop with a block of a known one is that loop.
+type errata struct {
+	known          map[string]bool
+	missing, spare int
+	looped         idSet
+}
+
+func errataOf(issues []issue) errata {
+	e := errata{known: map[string]bool{}, looped: idSet{}}
+	for _, i := range issues {
+		e.known[i.key()] = true
+		switch {
+		case i.isMissing():
+			e.missing++
+		case i.rule == StartMany:
+			e.spare += len(i.blocks)
+		case i.rule == LoopNoExit:
+			for _, id := range i.blocks {
+				e.looped[id] = true
+			}
+		}
+	}
+	return e
+}
+
+// fresh is the issues that are not there yet.
+func (e errata) fresh(issues []issue) []issue {
+	spare, missing := errataOf(issues).spare, 0
+	return slices.DeleteFunc(slices.Clone(issues), func(i issue) bool {
+		switch {
+		case i.isMissing():
+			missing++
+			return missing <= e.missing
+		case i.rule == StartMany && spare <= e.spare:
+			return true
+		case i.rule == LoopNoExit:
+			return slices.ContainsFunc(i.blocks, func(id int64) bool { return e.looped[id] })
+		}
+		return e.known[i.key()]
+	})
+}
+
 // audit is a layer checked.
 type audit struct {
 	issues       []issue
@@ -59,7 +105,7 @@ type checker struct {
 	all             []Block // in reading order
 	titles          map[int64]string
 	roles           map[int64]role
-	foreign         idSet
+	foreign, notes  idSet
 	unseen          []int64
 	onward, back    index
 	branches        map[int64][]Link
@@ -89,9 +135,9 @@ func check(l Layer, startElsewhere bool) *audit {
 	c.checkFlowcharts(judged)
 	c.checkStarts()
 	entered := c.reached
-	if len(c.unseen)+len(c.foreign) > 0 {
+	if len(c.unseen)+len(c.notes) > 0 {
 		// What the algorithm may come to by a way no rule sees is not unreachable.
-		entered = reach(slices.Concat(keysOf(c.reached), c.unseen, keysOf(c.foreign)), c.onward)
+		entered = reach(slices.Concat(keysOf(c.reached), c.unseen, keysOf(c.notes)), c.onward)
 	}
 	for _, b := range judged {
 		c.checkBlock(b, entered)
@@ -103,7 +149,8 @@ func check(l Layer, startElsewhere bool) *audit {
 
 func newChecker(l Layer) *checker {
 	c := &checker{all: l.inReadingOrder(), titles: map[int64]string{}, roles: map[int64]role{}, foreign: idSet{},
-		branches: map[int64][]Link{}, keys: l.flowcharts(), position: map[int64]int{}}
+		branches: map[int64][]Link{}, position: map[int64]int{}}
+	c.keys, c.notes = l.flowcharts()
 	for _, b := range c.all {
 		c.titles[b.ID], c.roles[b.ID] = b.Title, b.role()
 		switch b.aside() {
@@ -117,11 +164,12 @@ func newChecker(l Layer) *checker {
 	for _, k := range l.flow() {
 		_, source := c.titles[k.Source]
 		_, target := c.titles[k.Target]
-		if !source || !target {
+		// A link to a note is no way on.
+		if !source || !target || c.notes[k.Target] {
 			continue
 		}
 		links = append(links, k)
-		// A link to a note is no branch.
+		// Nor is one to a picture an answer, though the flow may pass through it.
 		if !c.foreign[k.Target] {
 			c.branches[k.Source] = append(c.branches[k.Source], k)
 		}
@@ -132,7 +180,7 @@ func newChecker(l Layer) *checker {
 
 // isEntered: a note that points at a block is no way to it.
 func (c *checker) isEntered(id int64) bool {
-	return slices.ContainsFunc(c.back[id], func(from int64) bool { return !c.foreign[from] })
+	return slices.ContainsFunc(c.back[id], func(from int64) bool { return !c.notes[from] })
 }
 
 func (c *checker) add(rule string, blocks []int64, params map[string]string) {
@@ -207,12 +255,11 @@ func (c *checker) walk() {
 	}
 }
 
-// apart is the key of a block linked to nothing: it is of no flowchart.
+// apart is the key of a block linked to nothing but notes: it is of no flowchart.
 const apart = 0
 
 func (c *checker) flowchartOf(id int64) int64 {
-	joined := func(next int64) bool { return !c.foreign[next] }
-	if slices.ContainsFunc(c.onward[id], joined) || slices.ContainsFunc(c.back[id], joined) {
+	if len(c.onward[id]) > 0 || c.isEntered(id) {
 		return c.keys[id]
 	}
 	return apart
@@ -277,7 +324,7 @@ func (c *checker) checkFlowcharts(judged []Block) {
 func (c *checker) checkStarts() {
 	var joined, loose []int64
 	for _, id := range c.starts {
-		if len(c.onward[id])+len(c.back[id]) > 0 {
+		if c.flowchartOf(id) != apart {
 			joined = append(joined, id)
 		} else {
 			loose = append(loose, id)

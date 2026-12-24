@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -123,7 +124,7 @@ func (l Layer) apply(steps []Step) Layer {
 		case opRename:
 			change(s.Actor, func(b *Block) { b.Title = s.To })
 		case opRetype:
-			change(s.Actor, func(b *Block) { b.BlockID = stepRoles[s.Role].blockID })
+			change(s.Actor, func(b *Block) { *b = b.retyped(s.Role) })
 		case opLink:
 			links = append(links, Link{ID: int64(-1 - n), Source: source, Target: target, Label: s.Label})
 		case opUnlink:
@@ -169,19 +170,22 @@ type plane struct {
 	blocks   map[int64]Block
 	byActor  map[string]Block // what a step may name: seen, and on the layer once
 	out, in  map[int64][]Link // flow links
+	leads    map[int64][]Link // of them, the ones that lead on: to no note
+	notes    idSet
 	keys     map[int64]int64
-	endOf    map[int64]Block // an End of each flowchart that nothing leaves
+	endOf    map[int64]Block // the one End of a flowchart a dead end may be led to
 	parts    map[string]*part
-	charts   map[int64]*Layer // each flowchart, by its key
-	loose    idSet            // of them, the ones a Start, an End or an unseen block stands apart in: it counts for every other
+	joined   idSet // the flowcharts with a link of their own
+	loose    idSet // of them, the ones a Start, an End or an unseen block stands apart in: it counts for every other
 	all      idSet
 	startsOf map[int64]bool // the flowcharts with a Start
 	work     int            // blocks judged for pairs so far
 }
 
 func newPlane(l Layer, a *audit) *plane {
-	p := &plane{layer: l, audit: a, blocks: map[int64]Block{}, byActor: map[string]Block{}, out: map[int64][]Link{}, in: map[int64][]Link{},
-		keys: l.flowcharts(), endOf: map[int64]Block{}, parts: map[string]*part{}, charts: map[int64]*Layer{}, startsOf: map[int64]bool{}, loose: idSet{}, all: idSet{}}
+	p := &plane{layer: l, audit: a, blocks: map[int64]Block{}, byActor: map[string]Block{}, out: map[int64][]Link{}, in: map[int64][]Link{}, leads: l.leads(),
+		endOf: map[int64]Block{}, parts: map[string]*part{}, joined: idSet{}, startsOf: map[int64]bool{}, loose: idSet{}, all: idSet{}}
+	p.keys, p.notes = l.flowcharts()
 	for _, b := range l.Blocks {
 		p.blocks[b.ID] = b
 		if b.Aside == "" && !b.Repeated {
@@ -191,11 +195,12 @@ func newPlane(l Layer, a *audit) *plane {
 	for _, k := range l.flow() {
 		p.out[k.Source] = append(p.out[k.Source], k)
 		p.in[k.Target] = append(p.in[k.Target], k)
-		p.chart(k.Source).Links = append(p.chart(k.Source).Links, k)
+		if key := p.keys[k.Source]; key == p.keys[k.Target] {
+			p.joined[key] = true
+		}
 	}
 	for _, b := range l.Blocks {
 		p.all[p.keys[b.ID]] = true
-		p.chart(b.ID).Blocks = append(p.chart(b.ID).Blocks, b)
 		if (b.role() == terminal || b.aside() == Unseen) && p.standsApart(b.ID) {
 			p.loose[p.keys[b.ID]] = true
 		}
@@ -203,28 +208,23 @@ func newPlane(l Layer, a *audit) *plane {
 	for _, id := range a.starts {
 		p.startsOf[p.keys[id]] = true
 	}
+	ends := map[int64]int{}
 	for _, id := range a.ends {
 		// An End that something still leaves would lead a dead end into whatever is wrong there.
-		if _, known := p.endOf[p.keys[id]]; !known && len(p.out[id]) == 0 {
-			p.endOf[p.keys[id]] = p.blocks[id]
+		if b, named := p.byActor[p.blocks[id].ActorID]; named && len(p.leads[id]) == 0 {
+			key := p.keys[id]
+			ends[key]++
+			p.endOf[key] = b
 		}
 	}
+	// Which of several is meant would be a guess: one may be the End of an error.
+	maps.DeleteFunc(p.endOf, func(key int64, _ Block) bool { return ends[key] > 1 })
 	return p
 }
 
 // standsApart: the block is linked to nothing, or to notes only.
 func (p *plane) standsApart(id int64) bool {
-	step := func(id int64) bool { return p.blocks[id].aside() != Foreign }
-	return !slices.ContainsFunc(p.out[id], func(k Link) bool { return step(k.Target) }) &&
-		!slices.ContainsFunc(p.in[id], func(k Link) bool { return step(k.Source) })
-}
-
-func (p *plane) chart(id int64) *Layer {
-	key := p.keys[id]
-	if p.charts[key] == nil {
-		p.charts[key] = &Layer{}
-	}
-	return p.charts[key]
+	return len(p.leads[id]) == 0 && !slices.ContainsFunc(p.in[id], func(k Link) bool { return !p.notes[k.Source] })
 }
 
 func (p *plane) between(from, to Block) []Link {
@@ -254,7 +254,7 @@ const newKey = "n1"
 
 func (p *plane) fixOf(rule string, subject Block) []Step {
 	actor := subject.ActorID
-	leaving := p.out[subject.ID]
+	leaving := p.leads[subject.ID]
 	// The End of the block's own flowchart: a link to another one's would join the two.
 	end, hasEnd := p.endOf[p.keys[subject.ID]]
 	switch rule {
@@ -269,7 +269,7 @@ func (p *plane) fixOf(rule string, subject Block) []Step {
 		}
 	case DecisionUnlabelled:
 		// Only the second answer of two is known for sure; any other label would be a guess.
-		ways := slices.DeleteFunc(slices.Clone(leaving), func(k Link) bool { return p.blocks[k.Target].Aside == Foreign })
+		ways := slices.DeleteFunc(slices.Clone(leaving), func(k Link) bool { return p.blocks[k.Target].aside() == Foreign })
 		if len(ways) != 2 {
 			return nil
 		}
@@ -284,8 +284,9 @@ func (p *plane) fixOf(rule string, subject Block) []Step {
 			return []Step{linkStep(actor, end.ActorID, "")}
 		}
 	case BlockIsolated:
-		// The only End of the layer may be waiting for its links.
-		if p.audit.roles[subject.ID] != terminal {
+		// The only End of the layer may be waiting for its links. A link to a note, or to the flowchart it
+		// calls, tells that the block is wanted, and would go with it.
+		if p.audit.roles[subject.ID] != terminal && !subject.Linked {
 			return []Step{removeStep(subject)}
 		}
 	case BlockWrongType:
@@ -294,7 +295,7 @@ func (p *plane) fixOf(rule string, subject Block) []Step {
 			said[strings.ToLower(strings.TrimSpace(k.Label))] = true
 		}
 		// Two equal answers would be the next error.
-		if len(said) == len(leaving) {
+		if len(said) == len(leaving) && subject.takes("decision") {
 			return []Step{{Op: opRetype, Actor: actor, Title: subject.Title, Role: "decision"}}
 		}
 	}

@@ -8,6 +8,7 @@ package flowcheck
 import (
 	"cmp"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 )
@@ -39,6 +40,11 @@ type Block struct {
 	// Repeated: its actor is on the layer more than once. A step names a block by its actor, and which
 	// one is meant would be a guess, so no step names it.
 	Repeated bool
+	// Linked: some link of the layer joins it, even one no flow goes along or whose other end is not
+	// checked. Calls: one of them is «calls».
+	Linked, Calls bool
+	// Opens: the flow goes from it to a flowchart block. Closes: it comes to it from one.
+	Opens, Closes bool
 }
 
 // Link is one edge placement; its ends are blocks' IDs.
@@ -180,11 +186,52 @@ func (l Layer) flow() []Link {
 	return flow
 }
 
+// notes are the foreign blocks the flow does not pass through: a picture between two steps is a step of
+// the way, one that only points at blocks or is pointed at is none.
+func (l Layer) notes(flow []Link) idSet {
+	var steps []int64
+	notes := idSet{}
+	for _, b := range l.Blocks {
+		if b.aside() == Foreign {
+			notes[b.ID] = true
+		} else {
+			steps = append(steps, b.ID)
+		}
+	}
+	if len(notes) == 0 {
+		return notes
+	}
+	after, before := reach(steps, ways(flow, onward)), reach(steps, ways(flow, back))
+	maps.DeleteFunc(notes, func(id int64, _ bool) bool { return after[id] && before[id] })
+	return notes
+}
+
+// leads is the ways on from each block: flow links, but for the ones to a note.
+func (l Layer) leads() map[int64][]Link {
+	flow := l.flow()
+	notes := l.notes(flow)
+	leads := map[int64][]Link{}
+	for _, k := range flow {
+		if !notes[k.Target] {
+			leads[k.Source] = append(leads[k.Source], k)
+		}
+	}
+	return leads
+}
+
+// without is the links but for the ones that are out.
+func without(links []Link, out func(Link) bool) []Link {
+	return slices.DeleteFunc(slices.Clone(links), out)
+}
+
 // flowcharts tells which flowchart each block belongs to: blocks joined by flow links in any direction
-// share a key. A layer may hold several — a copy stands right beside its original.
-func (l Layer) flowcharts() map[int64]int64 {
-	near := ways(l.flow(), both)
-	keys := make(map[int64]int64, len(l.Blocks))
+// share a key. A layer may hold several — a copy stands right beside its original, and one note may
+// point at both. The notes are told too.
+func (l Layer) flowcharts() (keys map[int64]int64, notes idSet) {
+	flow := l.flow()
+	notes = l.notes(flow)
+	near := ways(without(flow, func(k Link) bool { return notes[k.Source] || notes[k.Target] }), both)
+	keys = make(map[int64]int64, len(l.Blocks))
 	for _, b := range l.Blocks {
 		if _, known := keys[b.ID]; known {
 			continue
@@ -193,24 +240,34 @@ func (l Layer) flowcharts() map[int64]int64 {
 			keys[id] = b.ID
 		}
 	}
-	return keys
+	return keys, notes
+}
+
+// withNotes is the part these blocks and the notes linked to them are.
+func (l Layer) withNotes(kept, notes idSet) Layer {
+	beside := idSet{}
+	for _, k := range l.Links {
+		if notes[k.Source] && kept[k.Target] {
+			beside[k.Source] = true
+		}
+		if notes[k.Target] && kept[k.Source] {
+			beside[k.Target] = true
+		}
+	}
+	return l.part(func(id int64) bool { return kept[id] || beside[id] })
 }
 
 // FlowchartsOnly is the layer without the plain actors that are no part of a flowchart. A Git import
 // puts the repository's tree on the same layer, and «Algorithm» leads to the first Start: read as a
 // step, it hides that Start and the whole flowchart looks unreachable. A plain actor the flow comes to
-// is a step drawn by hand and stays, as does one titled Start or End; a layer with no flowchart block
-// is all plain actors and stays whole. What no rule can judge stays only where a flowchart is linked
-// to it: the way in may be behind a block closed to the caller.
+// is a step drawn by hand and stays, as does one titled Start or End with all it leads to: a layer with
+// neither has no flowchart. What no rule can judge stays only where a flowchart is linked to it: the
+// way in may be behind a block closed to the caller.
 func (l Layer) FlowchartsOnly() Layer {
 	l = l.linkedAsides()
-	drawn := func(b Block) bool { return b.BlockID != "" && b.aside() != Foreign }
-	if !slices.ContainsFunc(l.Blocks, drawn) {
-		return l
-	}
 	var from, asides []int64
 	for _, b := range l.Blocks {
-		if drawn(b) || b.Aside == "" && b.role() == terminal {
+		if b.isDrawn() || b.Aside == "" && b.role() == terminal {
 			from = append(from, b.ID)
 		}
 		if b.aside() != "" {
@@ -228,15 +285,7 @@ func (l Layer) FlowchartsOnly() Layer {
 // Scope is the part of a whole layer that is checked: its flowcharts, or only the ones these actors'
 // blocks are of.
 func (l Layer) Scope(actorIDs []string) (Layer, error) {
-	placed := map[string]int{}
-	for _, b := range l.Blocks {
-		placed[b.ActorID]++
-	}
-	blocks := slices.Clone(l.Blocks)
-	for i := range blocks {
-		blocks[i].Repeated = placed[blocks[i].ActorID] > 1
-	}
-	l = Layer{Blocks: blocks, Links: l.Links}.FlowchartsOnly()
+	l = l.marked().FlowchartsOnly()
 	if len(actorIDs) == 0 {
 		return l, nil
 	}
@@ -245,6 +294,36 @@ func (l Layer) Scope(actorIDs []string) (Layer, error) {
 		return Layer{}, errors.New("none of actorIds is a block of a flowchart on this layer")
 	}
 	return part, nil
+}
+
+// marked is the layer with what only the whole of it tells of a block: the actors placed twice and the
+// links to what a scope leaves out.
+func (l Layer) marked() Layer {
+	placed, at := map[string]int{}, make(map[int64]int, len(l.Blocks))
+	blocks := slices.Clone(l.Blocks)
+	for i, b := range blocks {
+		placed[b.ActorID]++
+		at[b.ID] = i
+	}
+	for i := range blocks {
+		blocks[i].Repeated = placed[blocks[i].ActorID] > 1
+	}
+	for _, k := range l.Links {
+		i, hasSource := at[k.Source]
+		j, hasTarget := at[k.Target]
+		if !hasSource || !hasTarget {
+			continue
+		}
+		source, target := &blocks[i], &blocks[j]
+		source.Linked, target.Linked = true, true
+		if !k.isFlow() {
+			source.Calls, target.Calls = true, true
+			continue
+		}
+		source.Opens = source.Opens || target.isDrawn()
+		target.Closes = target.Closes || source.isDrawn()
+	}
+	return Layer{Blocks: blocks, Links: l.Links}
 }
 
 // linkedAsides drops a block no rule can judge unless a link joins it to something, and every link
@@ -269,19 +348,21 @@ func (l Layer) linkedAsides() Layer {
 }
 
 // around is the part of the layer these actors' blocks and whatever is linked to them are: one actor
-// of a flowchart is enough to name it. ok is false when none of them is on the layer.
+// of a flowchart is enough to name it, a note of it is not. ok is false when none of them is a block of
+// one.
 func (l Layer) around(actorIDs []string) (part Layer, ok bool) {
+	notes := l.notes(l.flow())
 	var from []int64
 	for _, b := range l.Blocks {
-		if slices.Contains(actorIDs, b.ActorID) {
+		if slices.Contains(actorIDs, b.ActorID) && !notes[b.ID] {
 			from = append(from, b.ID)
 		}
 	}
 	if len(from) == 0 {
 		return Layer{}, false
 	}
-	kept := reach(from, ways(l.Links, both))
-	return l.part(func(id int64) bool { return kept[id] }), true
+	joins := without(l.Links, func(k Link) bool { return notes[k.Source] || notes[k.Target] })
+	return l.withNotes(reach(from, ways(joins, both)), notes), true
 }
 
 // Closed reports whether the caller may not see some block of the layer.

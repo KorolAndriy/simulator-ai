@@ -37,6 +37,7 @@ func TestRightFlowcharts(t *testing.T) {
 		"a closed block in place of the End":     draw([]Block{start("s"), step("a", "a"), closed("x")}, "s>a", "a>x"),
 		"a loop with a closed block in it":       draw([]Block{start("s"), step("a", "a"), closed("x")}, "s>a", "a>x", "x>a"),
 		"a picture in the middle":                draw([]Block{start("s"), picture("p"), step("a", "a"), end("e")}, "s>p", "p>a", "a>e"),
+		"a picture between two steps":            draw([]Block{start("s"), step("a", "a"), picture("p"), step("b", "b"), end("e")}, "s>a", "a>p", "p>b", "b>e"),
 		"notes at blocks and blocks at notes":    draw([]Block{picture("n"), block("s", "Order comes", "startStop"), choice("d", "Paid?"), end("e")}, "n>s", "s>d", "d>n", "d>e:yes", "d>s:no"),
 		"the algorithm goes on on another page":  draw([]Block{start("s"), step("a", "a"), block("o", "Page 2", "offPageReference"), step("b", "b"), end("e")}, "s>a", "a>o", "o>b", "b>e"),
 		"signs of the actor graph beside it":     draw([]Block{start("s"), end("e"), block("here", "We are here", "agPosition")}, "s>e"),
@@ -44,6 +45,12 @@ func TestRightFlowcharts(t *testing.T) {
 		"a function called, in English":          draw([]Block{start("s"), block("c", "Call: f", "predefinedProcess"), end("e"), plain("s2", "Start: f"), plain("e2", "End: f")}, "s>c", "c>e", "c>s2:calls", "s2>e2"),
 		"a function called, in Ukrainian":        draw([]Block{start("s"), block("c", "Call: f", "predefinedProcess"), end("e"), plain("s2", "Start: f"), plain("e2", "End: f")}, "s>c", "c>e", "c>s2:викликає", "s2>e2"),
 		"a function that calls itself":           draw([]Block{start("s"), choice("d", "Empty?"), block("c", "Call: f", "predefinedProcess"), end("e")}, "s>d", "d>c:no", "d>e:yes", "c>s:Викликає", "c>e"),
+		"two flowcharts at one note":             draw([]Block{picture("n"), start("s"), end("e"), start("s2"), end("e2")}, "n>s", "n>s2", "s>e", "s2>e2"),
+		"two flowcharts with one note":           draw([]Block{picture("n"), start("s"), end("e"), start("s2"), end("e2")}, "s>n", "s2>n", "s>e", "s2>e2"),
+		"plain actors beside a flowchart":        draw([]Block{start("s"), end("e"), plain("p", "Start page"), plain("c", "End customer"), plain("o", "Order"), plain("i", "Invoice")}, "s>e", "c>o", "o>i"),
+		"plain actors linked to a flowchart":     draw([]Block{plain("s", "Start of the day"), step("a", "a"), plain("e", "End of the day"), plain("c", "End customer")}, "s>a", "a>e", "c>s"),
+		"a plain actor that says what ends":      draw([]Block{plain("s", "Begin: main"), plain("a", "Check"), plain("e", "Finish.")}, "s>a", "a>e"),
+		"no flowchart":                           draw([]Block{plain("c", "Customer"), plain("o", "Order"), plain("p", "Start page"), picture("n")}, "c>o", "o>n"),
 		"two flowcharts, each with its own ends": draw([]Block{start("s"), end("e"), start("s2"), end("e2")}, "s>e", "s2>e2"),
 	} {
 		t.Run(name, func(t *testing.T) { same(t, d.told(t), []string{}) })
@@ -69,6 +76,12 @@ func TestBrokenRules(t *testing.T) {
 		"the End of another flowchart":     {draw([]Block{start("s"), end("e"), start("s2"), step("q", "Q")}, "s>e", "s2>q"), []string{"end.missing s2", "path.deadEnd q"}},
 		"the Start of another flowchart":   {draw([]Block{start("s"), end("e"), step("q", "Q"), end("e2")}, "s>e", "q>e2"), []string{"start.missing q"}},
 		"a part with neither is a cut-off": {draw([]Block{start("s"), end("e"), step("a", "a"), step("b", "b")}, "s>e", "a>b"), []string{"block.unreachable a", "block.unreachable b"}},
+		"a note is no way on": {draw([]Block{start("s"), choice("d", "?"), step("a", "a"), step("b", "b"), step("q", "q"), end("e"), picture("n"), picture("n2")},
+			"s>d", "d>n", "n>n2", "d>a:yes", "s>q", "q>n", "a>b", "b>a", "b>n", "s>e"), []string{"path.deadEnd q", "decision.oneBranch d", "loop.noExit a,b"}},
+		"the End of another flowchart at one note": {draw([]Block{picture("n"), start("s"), end("e"), start("s2"), step("q", "Q")}, "n>s", "n>s2", "s>e", "s2>q"),
+			[]string{"end.missing s2", "path.deadEnd q"}},
+		"a Start with nothing but a note":             {draw([]Block{picture("n"), start("s"), end("e"), start("s2")}, "s>e", "n>s2"), []string{"start.many s2"}},
+		"no End beside an actor that sounds like one": {draw([]Block{start("s"), step("a", "a"), plain("c", "End customer")}, "s>a"), []string{"end.missing", "path.deadEnd a"}},
 		"next to what no rule sees": {draw([]Block{start("s"), closed("x"), step("a", "a"), step("lost", "lost"), step("after", "after"), end("e")},
 			"s>x", "x>a", "s>e", "lost>after", "after>e"), []string{"path.deadEnd a", "block.unreachable after", "block.unreachable lost"}},
 	} {
@@ -101,6 +114,14 @@ func TestScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	same(t, names(both, part), "a2 b2 added")
+	// One note at two flowcharts: each is named alone, with the note, and the note names none.
+	noted := draw([]Block{picture("n"), start("s"), end("e"), start("s2"), end("e2")}, "n>s", "n>s2", "s>e", "s2>e2")
+	if part, err = noted.layer.Scope([]string{"A-e2"}); err != nil || names(noted, part) != "n s2 e2" {
+		t.Errorf("%s %v", names(noted, part), err)
+	}
+	if _, err = noted.layer.Scope([]string{"A-n"}); err == nil {
+		t.Error("a note is no block of a flowchart")
+	}
 	if _, err = both.layer.Scope([]string{"gone"}); err == nil {
 		t.Error("actors that are not on the layer name no flowchart")
 	}

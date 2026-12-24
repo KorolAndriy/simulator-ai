@@ -40,7 +40,7 @@ type Result struct {
 	Items     []Item  `json:"items"`
 }
 
-// Counts: Issues and Suggestions are all that were found and accepted, Items what the list holds,
+// Counts of a Result: Issues and Suggestions are all that were found and accepted, Items what the list holds,
 // LeftOut what did not fit it by size.
 type Counts struct {
 	Flowcharts  int `json:"flowcharts"`
@@ -302,8 +302,7 @@ func (p *plane) chartsOf(steps []Step) idSet {
 // part is some flowcharts of the layer, judged as they are now.
 type part struct {
 	layer          Layer
-	known          map[string]bool
-	missing        int
+	now            errata
 	startElsewhere bool
 }
 
@@ -312,7 +311,7 @@ type part struct {
 // among them, and a change of it is judged on them all.
 func (p *plane) partOf(changes [][]Step) *part {
 	charts := p.chartsOf(slices.Concat(changes...))
-	apart := func(key int64) bool { return p.loose[key] || len(p.charts[key].Links) == 0 }
+	apart := func(key int64) bool { return p.loose[key] || !p.joined[key] }
 	with := p.loose
 	if slices.ContainsFunc(keysOf(charts), apart) {
 		with = p.all
@@ -323,42 +322,38 @@ func (p *plane) partOf(changes [][]Step) *part {
 	return p.judged(charts)
 }
 
-// judged is these flowcharts with what is wrong in them now.
+// judged is these flowcharts, their notes too, with what is wrong in them now.
 func (p *plane) judged(charts idSet) *part {
 	keys := keysOf(charts)
 	name := fmt.Sprint(keys)
 	if p.parts[name] != nil {
 		return p.parts[name]
 	}
-	made := &part{known: map[string]bool{}}
-	for _, key := range keys {
-		made.layer.Blocks = append(made.layer.Blocks, p.charts[key].Blocks...)
-		made.layer.Links = append(made.layer.Links, p.charts[key].Links...)
+	kept := idSet{}
+	for _, b := range p.layer.Blocks {
+		kept[b.ID] = charts[p.keys[b.ID]]
 	}
+	made := &part{layer: p.layer.withNotes(kept, p.notes)}
 	for key := range p.startsOf {
 		made.startElsewhere = made.startElsewhere || !charts[key]
 	}
 	if now := check(made.layer, made.startElsewhere); now != nil {
-		for _, i := range now.issues {
-			made.known[i.key()] = true
-			if i.isMissing() {
-				made.missing++
-			}
-		}
+		made.now = errataOf(now.issues)
 	}
 	p.parts[name] = made
 	return made
 }
 
 // newIssues is the errors these changes, all made, would leave that are not there now: each may be
-// fine alone and not beside another. The layer it answers with is as it would be, whole or in part.
+// fine alone and not beside another. A layer with no block left to judge is one too. The layer it
+// answers with is as it would be, whole or in part.
 func (p *plane) newIssues(changes ...[]Step) ([]issue, Layer) {
 	steps := changes[0]
 	if len(changes) > 1 {
 		steps = joinSteps(changes, nil)
 	}
 	fresh, after := p.freshIn(p.partOf(changes), steps)
-	if len(fresh) > 0 || len(after.Blocks) == 0 {
+	if len(fresh) > 0 {
 		// A cut-off piece that is taken off leaves its part empty, or with a lone End, and the layer whole.
 		return p.freshIn(p.judged(p.all), steps)
 	}
@@ -370,24 +365,14 @@ func (p *plane) freshIn(part *part, steps []Step) ([]issue, Layer) {
 	p.work += len(after.Blocks)
 	found := check(after, part.startElsewhere)
 	if found == nil {
-		return nil, after
+		return []issue{{rule: LayerEmpty}}, after
 	}
-	// Which block tells of a flowchart with no Start or End may change; how many such there are is what
-	// counts.
-	missing := 0
-	fresh := slices.DeleteFunc(slices.Clone(found.issues), func(i issue) bool {
-		if i.isMissing() {
-			missing++
-			return missing <= part.missing
-		}
-		return part.known[i.key()]
-	})
-	return fresh, after
+	return part.now.fresh(found.issues), after
 }
 
 func (p *plane) breaks(changes ...[]Step) bool {
-	fresh, after := p.newIssues(changes...)
-	return len(fresh) > 0 || len(after.Blocks) == 0
+	fresh, _ := p.newIssues(changes...)
+	return len(fresh) > 0
 }
 
 // joinSteps is the steps of several changes as one list: a new block's key is its change's own, so the
@@ -423,12 +408,20 @@ type Approved struct {
 }
 
 // Verdict is whether the approved items can all be carried out: the ones in Stale no longer fit the
-// layer and are left out of the rest; NewIssues are the errors the others would leave together.
+// layer, or are done already, and are left out of the rest. Conflicts are the pairs of the others that
+// undo each other, and with none, NewIssues the errors they would leave together. Not Holds with
+// neither: every item is stale, or the layer is not seen whole.
 type Verdict struct {
-	Holds     bool       `json:"holds"`
-	Partial   bool       `json:"partial"`
-	Stale     []string   `json:"stale"`
-	NewIssues []NewIssue `json:"newIssues"`
+	Holds     bool        `json:"holds"`
+	Partial   bool        `json:"partial"`
+	Stale     []string    `json:"stale"`
+	Conflicts [][2]string `json:"conflicts"`
+	NewIssues []NewIssue  `json:"newIssues"`
+}
+
+// UnreadVerdict is the verdict on a layer that was not read whole.
+func UnreadVerdict() Verdict {
+	return Verdict{Partial: true, Stale: []string{}, Conflicts: [][2]string{}, NewIssues: []NewIssue{}}
 }
 
 // NewIssue is an error that is not there now; a block to be created is named by its item and key.
@@ -438,13 +431,14 @@ type NewIssue struct {
 	Params map[string]string `json:"params,omitempty"`
 }
 
-// maxNewIssues bounds the errors a verdict lists: one is enough to write nothing.
+// maxNewIssues bounds the errors, and the pairs, a verdict lists: one is enough to write nothing.
 const maxNewIssues = 20
 
 // Verify judges the approved items together on a scope of a layer, before the first of them is
 // written.
 func Verify(l Layer, approved []Approved) (Verdict, error) {
-	v := Verdict{Partial: l.Closed(), Stale: []string{}, NewIssues: []NewIssue{}}
+	v := UnreadVerdict()
+	v.Partial = l.Closed()
 	for _, item := range approved {
 		if item.ID == "" || len(item.Steps) == 0 {
 			return v, fmt.Errorf("approved item %q: id and steps are required", item.ID)
@@ -473,6 +467,21 @@ func Verify(l Layer, approved []Approved) (Verdict, error) {
 	if v.Partial || len(changes) == 0 {
 		return v, nil
 	}
+	touches := make([]touch, len(changes))
+	for i, steps := range changes {
+		touches[i] = touched(steps)
+	}
+	for i := range touches {
+		for j := i + 1; j < len(touches) && len(v.Conflicts) < maxNewIssues; j++ {
+			if collide(touches[i], touches[j]) {
+				v.Conflicts = append(v.Conflicts, [2]string{names[i], names[j]})
+			}
+		}
+	}
+	if len(v.Conflicts) > 0 {
+		// On paper the second of a pair would change what is not there any more, and no rule would notice.
+		return v, nil
+	}
 	// Joined here already, so that a new block is told by its item.
 	fresh, after := p.newIssues(joinSteps(changes, names))
 	then := plane{blocks: map[int64]Block{}}
@@ -484,6 +493,18 @@ func Verify(l Layer, approved []Approved) (Verdict, error) {
 	}
 	v.Holds = len(fresh) == 0
 	return v, nil
+}
+
+// answered: the decision gives this answer already, on a way these steps leave as it is. A step that
+// leads it to a new block was carried out then: the block is on the layer, under an id of its own.
+func (p *plane) answered(from Block, label string, steps []Step) bool {
+	said := func(label string) string { return strings.ToLower(strings.TrimSpace(label)) }
+	return from.role() == decision && said(label) != "" && slices.ContainsFunc(p.leads[from.ID], func(k Link) bool {
+		to := p.blocks[k.Target].ActorID
+		return said(k.Label) == said(label) && !slices.ContainsFunc(steps, func(s Step) bool {
+			return (s.Op == opUnlink || s.Op == opLabel) && s.From == from.ActorID && s.To == to || s.Op == opRemove && s.Actor == to
+		})
+	})
 }
 
 // fits: the layer still has what the steps were planned for.
@@ -501,7 +522,7 @@ func (p *plane) fits(steps []Step) bool {
 			return !ok
 		case opRemove, opRename, opRetype:
 			b, ok := p.byActor[s.Actor]
-			return !ok || s.Title != "" && s.Title != b.Title || s.Op == opRetype && b.role() == stepRoles[s.Role].role
+			return !ok || s.Title != "" && s.Title != b.Title || s.Op == opRemove && b.Calls || s.Op == opRetype && !b.takes(s.Role)
 		}
 		from, hasFrom := block(s.From)
 		to, hasTo := block(s.To)
@@ -511,7 +532,7 @@ func (p *plane) fits(steps []Step) bool {
 		there := p.between(from, to)
 		switch s.Op {
 		case opLink:
-			return from.ID != 0 && to.ID != 0 && len(there) > 0
+			return from.ID != 0 && to.ID != 0 && len(there) > 0 || to.ID == 0 && p.answered(from, s.Label, steps)
 		case opLabel:
 			return !slices.ContainsFunc(there, func(k Link) bool { return strings.TrimSpace(k.Label) == strings.TrimSpace(s.Was) })
 		}

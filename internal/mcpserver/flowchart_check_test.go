@@ -33,10 +33,10 @@ func flowchartLayer(t *testing.T, change func(method, answer string) string) (fu
 				`{"laId":13,"id":"x3","laIdSource":2,"laIdTarget":3,"layerSettings":{"name":""},"edge":{"name":"no"}},` +
 				`{"laId":14,"id":"x4","laIdSource":5,"laIdTarget":2},{"laId":15,"id":"x5","laIdSource":3}],"hasMore":false}`
 		case "form/flowchart-block/search":
-			if string(p["blockIds"]) != `["b-17","process"]` {
+			if string(p["blockIds"]) != `["b-17"]` {
 				t.Errorf("block ids %s", p["blockIds"])
 			}
-			answer = `{"list":[{"id":1,"blockId":"b-17","title":"Start / Stop"},{"id":2,"blockId":"process","title":"Process"}],"hasMore":false}`
+			answer = `{"list":[{"id":1,"blockId":"b-17","title":"Start / Stop"}],"hasMore":false}`
 		default:
 			t.Errorf("%s is no read of a layer", method)
 		}
@@ -68,7 +68,7 @@ func TestFlowchartCheck(t *testing.T) {
 		}
 	}
 	approved := `{"layerId":"L","approved":[{"id":"r1","steps":[{"op":"link","from":"w","to":"e"}]},{"id":"s1","steps":[{"op":"rename","actor":"d","title":"Was","to":"Now"}]}]}`
-	if r = send("flowchart_check", approved); !strings.Contains(r, `{"holds":true,"partial":false,"stale":["s1"],"newIssues":[]}`) || strings.Contains(r, "kindResult") {
+	if r = send("flowchart_check", approved); !strings.Contains(r, `{"holds":true,"partial":false,"stale":["s1"],"conflicts":[],"newIssues":[]}`) || strings.Contains(r, "kindResult") {
 		t.Errorf("the verdict: %s", r)
 	}
 	if r = send("flowchart_check", `{"layerId":"L","approved":[{"id":"x","steps":[{"op":"unlink","from":"d","to":"e"}]}]}`); !strings.Contains(r, `"holds":false`) || !strings.Contains(r, `"ruleId":"end.missing"`) && !strings.Contains(r, `"ruleId":"block.`) {
@@ -99,6 +99,19 @@ func TestFlowchartCheckRefusals(t *testing.T) {
 		if r := send("flowchart_check", args); !strings.Contains(strings.ReplaceAll(r, `\\\"`, `\"`), want) {
 			t.Errorf("no %q in %s", want, r)
 		}
+	}
+}
+
+// The platform's own blocks are known without the catalog: a caller with no scope for forms can check them.
+func TestFlowchartCheckOwnBlocks(t *testing.T) {
+	send, calls := flowchartLayer(t, func(method, answer string) string {
+		if method == "form/flowchart-block/search" {
+			t.Error("the catalog is asked for nothing")
+		}
+		return strings.ReplaceAll(answer, `"b-17"`, `"startStop"`)
+	})
+	if r := send("flowchart_check", `{"layerId":"L"}`); !strings.Contains(r, `"starts":[1],"ends":[4]`) || len(*calls) != 3 {
+		t.Errorf("%d calls: %s", len(*calls), r)
 	}
 }
 

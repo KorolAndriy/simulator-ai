@@ -19,13 +19,22 @@ const (
 	process  role = "process"
 )
 
-// roleOfID holds the ids of the platform's own blocks, lower case; every other one is a step or the
-// workspace's own.
+// roleOfID holds the ids of the platform's own blocks, lower case; every other one is the workspace's.
 var roleOfID = map[string]role{
 	"startstop": terminal, "terminator": terminal, "czstart": terminal, "czendsuccess": terminal, "czenderror": terminal,
 	"decision": decision, "czcondition": decision,
 	"data":              data,
 	"predefinedprocess": call, "czcallprocess": call,
+	"process": process, "apicall": process, "database": process, "delay": process, "document": process, "documents": process,
+	"manualinput": process, "manualoperation": process, "offpagereference": process, "preparation": process, "storeddata": process,
+	"czapicall": process, "czcallback": process, "czcode": process, "czcopytask": process, "czdatabasecall": process, "czdelay": process,
+	"czgetfromqueue": process, "czgitcall": process, "czmodifytask": process, "czqueue": process, "czreplytoprocess": process,
+	"czsetparameters": process, "czsum": process,
+}
+
+// NeedsKind reports a block id only the workspace's catalog explains: Block.Kind is read for no other.
+func NeedsKind(blockID string) bool {
+	return blockID != "" && roleOfID[strings.ToLower(blockID)] == "" && !actorGraphSign.MatchString(blockID)
 }
 
 type roleRule struct {
@@ -74,7 +83,36 @@ func beginsWith(title string, words []string) bool {
 	})
 }
 
+// named reports a title that is one of these words, or one before a colon: «End», «End: refused», not
+// «End customer».
+func named(title string, words []string) bool {
+	word, _, _ := strings.Cut(title, ":")
+	return slices.Contains(words, strings.ToLower(strings.Trim(word, " \t\n.,!?")))
+}
+
 func (b Block) blockID() string { return strings.ToLower(b.BlockID) }
+
+// isDrawn reports a block of the platform's or the workspace's flowchart blocks.
+func (b Block) isDrawn() bool { return b.BlockID != "" && b.aside() != Foreign }
+
+// isPlainTerminal reports a plain actor drawn as a Start or an End. Any actor's title may begin with
+// such a word («End customer»): it takes the word alone, or the flow between it and a flowchart block.
+func (b Block) isPlainTerminal() bool {
+	return b.BlockID == "" && (named(b.Title, startWords) || named(b.Title, endWords) ||
+		b.Opens && beginsWith(b.Title, startWords) || b.Closes && beginsWith(b.Title, endWords))
+}
+
+// retyped is the block as a step of retype leaves it.
+func (b Block) retyped(name string) Block {
+	b.BlockID, b.Kind = stepRoles[name].blockID, ""
+	return b
+}
+
+// takes reports whether a retype gives the block a role it does not have: a title prefix goes before
+// the block id, so one that has it keeps its role.
+func (b Block) takes(name string) bool {
+	return b.role() != stepRoles[name].role && b.retyped(name).role() == stepRoles[name].role
+}
 
 // role is a title prefix, then the block id, then that id's title; a plain actor's is in its own title.
 func (b Block) role() role {
@@ -88,7 +126,7 @@ func (b Block) role() role {
 	switch {
 	case known != "":
 		return known
-	case b.BlockID == "" && (beginsWith(b.Title, startWords) || beginsWith(b.Title, endWords)):
+	case b.isPlainTerminal():
 		return terminal
 	}
 	return process

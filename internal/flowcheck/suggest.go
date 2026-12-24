@@ -68,7 +68,7 @@ func readSuggestion(raw json.RawMessage) (suggestion, bool) {
 		var named struct {
 			ID string `json:"id"`
 		}
-		_ = json.Unmarshal(raw, &named) //nolint:errcheck // no id either
+		_ = json.Unmarshal(raw, &named) // or there is no id either
 		line(&named.ID, maxTitle)
 		return suggestion{ID: named.ID}, false
 	}
@@ -147,7 +147,7 @@ func (p *plane) planFor(s suggestion) (plan, bool) {
 		return plan{[]Block{b}, []Step{renameStep(b, s.Title, s.Description)}}, b.ID != 0 && (b.Title != s.Title || s.Description != "")
 	case opRetype:
 		b := block(s.Actor)
-		return plan{[]Block{b}, []Step{{Op: opRetype, Actor: b.ActorID, Title: b.Title, Role: s.Role}}}, b.ID != 0 && b.role() != stepRoles[s.Role].role
+		return plan{[]Block{b}, []Step{{Op: opRetype, Actor: b.ActorID, Title: b.Title, Role: s.Role}}}, b.ID != 0 && b.takes(s.Role)
 	}
 	from, to := block(s.From), block(s.To)
 	between := p.between(from, to)
@@ -169,10 +169,10 @@ func (p *plane) planFor(s suggestion) (plan, bool) {
 }
 
 // removal: a step goes and the ones before it lead straight on; a block with several ways out has no
-// such detour.
+// such detour. A block that calls a flowchart stays: nothing would tell that the call is gone with it.
 func (p *plane) removal(b Block) (plan, bool) {
 	out := p.out[b.ID]
-	if b.ID == 0 || b.role() == terminal || len(out) != 1 || out[0].Target == b.ID {
+	if b.ID == 0 || b.Calls || b.role() == terminal || len(out) != 1 || out[0].Target == b.ID {
 		return plan{}, false
 	}
 	detours, ok := p.rejoin(p.in[b.ID], out[0].Target)
@@ -183,10 +183,11 @@ func (p *plane) removal(b Block) (plan, bool) {
 func (p *plane) merge(s suggestion) (plan, bool) {
 	var members []Block
 	inside := idSet{}
-	for _, actor := range append([]string{s.Keep}, s.Drops...) {
+	for n, actor := range append([]string{s.Keep}, s.Drops...) {
 		b := p.byActor[actor]
-		// Two decisions, or a Start with a step, do not make one block.
-		if b.ID == 0 || inside[b.ID] || b.role() == terminal || b.role() == decision {
+		// Two decisions, or a Start with a step, do not make one block, and a call goes with the block that
+		// makes it.
+		if b.ID == 0 || n > 0 && b.Calls || inside[b.ID] || b.role() == terminal || b.role() == decision {
 			return plan{}, false
 		}
 		inside[b.ID] = true
@@ -282,8 +283,10 @@ func (p *plane) rework(changes []change) (plan, bool) {
 		}
 		named[name] = true
 		var step *Step
-		subject, ok := p.byActor[c.Actor], true
+		var subject Block
+		var ok bool
 		if c.Op == opRename || c.Op == opRemove {
+			subject = p.byActor[c.Actor]
 			step, ok = p.changeBlock(c, subject)
 		} else {
 			subject = p.byActor[c.From]
@@ -310,8 +313,8 @@ func (p *plane) changeBlock(c change, b Block) (*Step, bool) {
 		return nil, false
 	case c.Op == opRemove:
 		step := removeStep(b)
-		// A Start stays; an End goes when nothing leads to it any more.
-		return &step, b.role() != terminal || len(p.out[b.ID]) == 0
+		// A Start stays; an End goes when nothing leads to it any more; a block that calls a flowchart stays.
+		return &step, !b.Calls && (b.role() != terminal || len(p.out[b.ID]) == 0)
 	case b.Title == c.Title && c.Description == "":
 		return nil, true
 	}
@@ -348,8 +351,8 @@ func (p *plane) changeLink(c change, leaves bool) (*Step, bool) {
 // forks: a plain step gets a second way out, which no rule would notice.
 func (p *plane) forks(steps []Step) bool {
 	after := p.partOf([][]Step{steps}).layer.apply(steps)
-	out := ways(after.flow(), onward)
+	leads := after.leads()
 	return slices.ContainsFunc(after.Blocks, func(b Block) bool {
-		return b.role() != decision && len(out[b.ID]) > max(1, len(p.out[b.ID]))
+		return b.role() != decision && len(leads[b.ID]) > max(1, len(p.leads[b.ID]))
 	})
 }

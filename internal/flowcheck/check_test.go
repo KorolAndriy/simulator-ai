@@ -123,18 +123,24 @@ func TestSuggestions(t *testing.T) {
 		"rework takes away an End nothing leads to": {desk(), `{"kind":"rework","steps":[{"op":"link","from":"A-damaged","to":"A-more"},{"op":"unlink","from":"A-damaged","to":"A-stop"},{"op":"remove","actor":"A-stop"}]}`,
 			`[{"op":"link","from":"A-damaged","to":"A-more"},{"op":"remove","actor":"A-stop","title":"Stop on damage"}]`},
 
-		"an unknown kind":                 {order(), `{"kind":"explode","actor":"A-ship"}`, Invalid},
-		"no field it needs":               {order(), `{"kind":"merge","keep":"A-ship","drops":[],"title":"x"}`, Invalid},
-		"a field of another type":         {order(), `{"kind":"rename","actor":7,"title":"x"}`, Invalid},
-		"an unknown role":                 {order(), `{"kind":"retype","actor":"A-ship","role":"loop"}`, Invalid},
-		"a rework step not understood":    {desk(), `{"kind":"rework","steps":[{"op":"remove","actor":"A-medium"},{"op":"explode"}]}`, Invalid},
-		"no such block":                   {order(), `{"kind":"rename","actor":"gone","title":"x"}`, Stale},
-		"nothing to change":               {order(), `{"kind":"rename","actor":"A-ship","title":"Ship"}`, Stale},
-		"a Start is not removed":          {order(), `{"kind":"remove","actor":"A-start"}`, Stale},
-		"no detour round a decision":      {order(), `{"kind":"remove","actor":"A-paid"}`, Stale},
-		"a decision is not merged":        {order(), `{"kind":"merge","keep":"A-ship","drops":["A-paid"],"title":"x"}`, Stale},
-		"two answers to one block":        {order(), `{"kind":"merge","keep":"A-ship","drops":["A-remind"],"title":"x"}`, Stale},
-		"a rework of a link not there":    {desk(), `{"kind":"rework","steps":[{"op":"unlink","from":"A-take","to":"A-size"}]}`, Stale},
+		"an unknown kind":                   {order(), `{"kind":"explode","actor":"A-ship"}`, Invalid},
+		"no field it needs":                 {order(), `{"kind":"merge","keep":"A-ship","drops":[],"title":"x"}`, Invalid},
+		"a field of another type":           {order(), `{"kind":"rename","actor":7,"title":"x"}`, Invalid},
+		"an unknown role":                   {order(), `{"kind":"retype","actor":"A-ship","role":"loop"}`, Invalid},
+		"a rework step not understood":      {desk(), `{"kind":"rework","steps":[{"op":"remove","actor":"A-medium"},{"op":"explode"}]}`, Invalid},
+		"no such block":                     {order(), `{"kind":"rename","actor":"gone","title":"x"}`, Stale},
+		"nothing to change":                 {order(), `{"kind":"rename","actor":"A-ship","title":"Ship"}`, Stale},
+		"a Start is not removed":            {order(), `{"kind":"remove","actor":"A-start"}`, Stale},
+		"no detour round a decision":        {order(), `{"kind":"remove","actor":"A-paid"}`, Stale},
+		"a decision is not merged":          {order(), `{"kind":"merge","keep":"A-ship","drops":["A-paid"],"title":"x"}`, Stale},
+		"two answers to one block":          {order(), `{"kind":"merge","keep":"A-ship","drops":["A-remind"],"title":"x"}`, Stale},
+		"a rework of a link not there":      {desk(), `{"kind":"rework","steps":[{"op":"unlink","from":"A-take","to":"A-size"}]}`, Stale},
+		"a call goes with no block merged":  {called(), `{"kind":"merge","keep":"A-a","drops":["A-c"],"title":"x"}`, Stale},
+		"a call goes with no block removed": {called(), `{"kind":"remove","actor":"A-c"}`, Stale},
+		"a call goes with no rework":        {called(), `{"kind":"rework","steps":[{"op":"link","from":"A-a","to":"A-e"},{"op":"remove","actor":"A-c"}]}`, Stale},
+		"a block that calls is merged into": {called(), `{"kind":"merge","keep":"A-c","drops":["A-a"],"title":"Call: f"}`,
+			`[{"op":"link","from":"A-s","to":"A-c"},{"op":"remove","actor":"A-a","title":"a"}]`},
+		"a title that says the role":      {draw([]Block{start("s"), step("i", "Input: amount"), end("e")}, "s>i", "i>e"), `{"kind":"retype","actor":"A-i","role":"process"}`, Stale},
 		"a rework that forks a step":      {desk(), `{"kind":"rework","steps":[{"op":"link","from":"A-large","to":"A-end"}]}`, Stale},
 		"a rework to a block that goes":   {desk(), `{"kind":"rework","steps":[{"op":"link","from":"A-take","to":"A-choose"},{"op":"remove","actor":"A-choose"}]}`, Stale},
 		"a block nothing leads to":        {order(), `{"kind":"redirect","from":"A-start","to":"A-read","newTo":"A-paid"}`, Breaks},
@@ -143,6 +149,71 @@ func TestSuggestions(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) { same(t, stepsOf(t, c.layer, c.suggestion), c.want) })
 	}
+}
+
+// called is a flowchart whose step c calls the function s2.
+func called() drawn {
+	return draw([]Block{start("s"), step("a", "a"), block("c", "Call: f", "predefinedProcess"), end("e"), plain("s2", "Module f")}, "s>a", "a>c", "c>e", "c>s2:calls")
+}
+
+// A change of a flowchart that has an error already is dropped only for a new one.
+func TestSuggestionsBesideErrors(t *testing.T) {
+	loop := draw([]Block{start("s"), step("a", "a"), step("b", "b"), step("c", "c")}, "s>a", "a>b", "b>c", "c>a")
+	starts := draw([]Block{start("s"), start("s2"), start("s3"), step("a", "a"), end("e")}, "s>a", "a>e", "s2>a")
+	own := draw([]Block{start("s"), block("d", "Paid?", "b-18"), step("a", "a"), end("e")}, "s>d", "d>a:yes", "d>e:no", "a>e")
+	own.layer.Blocks[1].Kind = "Decision"
+	for name, c := range map[string]struct {
+		layer      drawn
+		suggestion string
+		dropped    string
+	}{
+		"two steps of an endless loop merged": {loop, `{"kind":"merge","keep":"A-a","drops":["A-b"],"title":"a and b"}`, ""},
+		"a step of an endless loop removed":   {loop, `{"kind":"remove","actor":"A-b"}`, ""},
+		"one of the Starts renamed":           {starts, `{"kind":"rename","actor":"A-s","title":"Start: the last one"}`, ""},
+		"one more Start": {draw([]Block{start("s"), start("s2"), step("a", "a"), block("t", "Order comes", "startStop"), end("e")}, "s>a", "s2>a", "a>t", "t>e"),
+			`{"kind":"rework","steps":[{"op":"link","from":"A-a","to":"A-e"},{"op":"unlink","from":"A-a","to":"A-t"}]}`, Breaks},
+		"a loop that was not there": {order(), `{"kind":"redirect","from":"A-check2","to":"A-paid","newTo":"A-read"}`, Breaks},
+		// Its title in the catalog is of the block it was.
+		"a workspace's decision made a step": {own, `{"kind":"retype","actor":"A-d","role":"process"}`, Breaks},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, dropped := c.layer.checked(t, c.suggestion)
+			if c.dropped == "" && len(dropped) > 0 || c.dropped != "" && (len(dropped) == 0 || dropped[0].Reason != c.dropped) {
+				t.Errorf("dropped %v, want %q", dropped, c.dropped)
+			}
+		})
+	}
+}
+
+// Where the right fix would be a guess, or would take more away than it tells, there is none.
+func TestNoGuessedFix(t *testing.T) {
+	twoEnds := []Block{start("s"), step("a", "a"), step("save", "Save"), choice("d", "ok?"), block("ok", "Success", "czEndSuccess"), block("bad", "Error", "czEndError")}
+	for name, c := range map[string]struct {
+		layer drawn
+		want  string
+	}{
+		"which of two Ends":                           {draw(twoEnds, "s>d", "d>a:yes", "d>save:no", "a>ok", "s>bad"), "path.deadEnd save"},
+		"which of two Ends the other answer leads to": {draw(twoEnds[:6:6], "s>a", "a>ok", "a>bad", "a>save", "save>d", "d>ok:yes"), "decision.oneBranch d"},
+		"a title that says the role":                  {draw([]Block{start("s"), step("i", "Input: amount"), step("a", "a"), end("e")}, "s>i", "i>a:yes", "i>e:no", "a>e"), "block.wrongType i"},
+		"a block that calls a flowchart":              {draw([]Block{start("s"), end("e"), block("c", "Call: f", "predefinedProcess"), plain("f", "Module f")}, "s>e", "c>f:calls"), "block.isolated c"},
+		"a block with a note":                         {draw([]Block{start("s"), end("e"), step("a", "a"), picture("n")}, "s>e", "a>n"), "block.isolated a"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, _ := c.layer.checked(t)
+			for _, item := range r.Items {
+				if item.RuleID+" "+c.layer.name(item.Blocks[0].LaID) == c.want {
+					same(t, jsonOf(item.Steps), "[]")
+					return
+				}
+			}
+			t.Errorf("no %s in %s", c.want, jsonOf(r.Items))
+		})
+	}
+	// An End placed twice cannot be named, the other one can.
+	d := draw([]Block{start("s"), choice("c", "?"), end("e"), end("again"), step("a", "a"), block("e2", "Finish", "startStop")}, "s>c", "c>e:1", "c>again:2", "c>a:3", "c>e2:4")
+	d.layer.Blocks[3].ActorID = "A-e"
+	r, _ := d.checked(t)
+	same(t, jsonOf(r.Items[0].Steps), `[{"op":"link","from":"A-a","to":"A-e2"}]`)
 }
 
 func TestSuggestionsBesideRules(t *testing.T) {
@@ -237,9 +308,61 @@ func TestVerify(t *testing.T) {
 			t.Errorf("%s: %+v %v", name, v, err)
 		}
 	}
+	// Somebody linked the block to a flowchart it calls after the list was made.
+	if v, err = verdict(called(), Approved{"s1", []Step{linkStep("A-a", "A-e", ""), {Op: opRemove, Actor: "A-c"}}}); err != nil || v.Holds || len(v.Stale) != 1 {
+		t.Errorf("a call would go with the block: %+v %v", v, err)
+	}
 }
 
-// drawAny is a layer nobody drew, several flowcharts at times.
+// The set approved is refused whole when two of it undo each other or nothing is left, and an item
+// carried out already is left out, not refused.
+func TestVerifyTogether(t *testing.T) {
+	approve := func(r Result, ids ...string) []Approved {
+		var items []Approved
+		for _, item := range r.Items {
+			if len(ids) == 0 || slices.Contains(ids, item.ID) {
+				items = append(items, Approved{item.ID, item.Steps})
+			}
+		}
+		return items
+	}
+	told := func(d drawn, items []Approved) string {
+		t.Helper()
+		v, err := verdict(d, items...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return jsonOf(v)
+	}
+
+	labels := draw([]Block{start("s"), choice("d", "ok?"), step("x", "x"), step("y", "y"), end("e")}, "s>d", "d>x:yes", "d>y", "x>y", "y>e")
+	r, dropped := labels.checked(t, `{"kind":"redirect","from":"A-d","to":"A-y","newTo":"A-e"}`)
+	same(t, len(dropped), 0)
+	same(t, conflicts(r), map[string][]string{"r1": {"s1"}, "s1": {"r1"}})
+	same(t, told(labels, approve(r)), `{"holds":false,"partial":false,"stale":[],"conflicts":[["r1","s1"]],"newIssues":[]}`)
+	same(t, told(labels, approve(r, "s1")), `{"holds":true,"partial":false,"stale":[],"conflicts":[],"newIssues":[]}`)
+
+	// Two blocks linked to nothing are all there is.
+	lone := draw([]Block{step("a", "a"), step("b", "b")})
+	r, _ = lone.checked(t)
+	same(t, lone.told(t), []string{"start.missing", "block.isolated a", "block.isolated b"})
+	same(t, told(lone, approve(r, "r2", "r3")), `{"holds":false,"partial":false,"stale":[],"conflicts":[],"newIssues":[{"ruleId":"layer.empty","blocks":[]}]}`)
+
+	branch := draw([]Block{start("s"), choice("d", "ok?"), step("a", "a"), step("b", "b"), end("e")}, "s>d", "d>a:yes", "a>b", "b>e")
+	r, _ = branch.checked(t, `{"kind":"insert","from":"A-d","to":"A-a","title":"Notify","role":"process"}`)
+	insert := Approved{"s2", r.Items[1].Steps}
+	oneBranch := approve(r, "r1")
+	same(t, told(branch, []Approved{insert}), `{"holds":true,"partial":false,"stale":[],"conflicts":[],"newIssues":[]}`)
+	done := branch
+	done.layer.Blocks = append(slices.Clone(branch.layer.Blocks), Block{ID: 6, ActorID: "A-new", Title: "Refuse", BlockID: "process"})
+	done.layer.Links = append(slices.Clone(branch.layer.Links), Link{ID: 2000, Source: 2, Target: 6, Label: "No"}, Link{ID: 2001, Source: 6, Target: 5})
+	rename := Approved{"s9", []Step{{Op: opRename, Actor: "A-b", Title: "b", To: "Pack"}}}
+	same(t, told(done, append(oneBranch, rename)), `{"holds":true,"partial":false,"stale":["r1"],"conflicts":[],"newIssues":[]}`)
+	same(t, told(done, oneBranch), `{"holds":false,"partial":false,"stale":["r1"],"conflicts":[],"newIssues":[]}`)
+}
+
+// drawAny is a layer nobody drew, several flowcharts at times, with a picture here and there and titles
+// that name a role.
 func drawAny(roll func(int) int) drawn {
 	count := 4 + roll(10)
 	var blocks []Block
@@ -250,6 +373,10 @@ func drawAny(roll func(int) int) drawn {
 			blocks = append(blocks, start(name))
 		case i%6 == 1:
 			blocks = append(blocks, end(name))
+		case at < 2 && roll(9) == 0:
+			blocks = append(blocks, picture(name))
+		case at < 2 && roll(6) == 0:
+			blocks = append(blocks, step(name, "Input: "+name))
 		case at < 2:
 			blocks = append(blocks, step(name, name))
 		default:
@@ -276,10 +403,10 @@ func planeOf(t *testing.T, d drawn) *plane {
 	return newPlane(scope, check(scope, false))
 }
 
-// No fix mends an error by making another, alone or beside any other one it does not collide with:
-// that is why findConflicts judges no pair of them.
+// Every fix mends its own error, and makes no other, alone or beside any other fix it does not collide
+// with: that is why findConflicts judges no pair of them.
 func TestFixesMakeNoError(t *testing.T) {
-	fixes, pairs := 0, 0
+	fixes, pairs, mended := 0, 0, map[string]int{}
 	for seed := 1; seed <= 6000; seed++ {
 		p := planeOf(t, drawAny(dice(seed)))
 		var all [][]Step
@@ -290,6 +417,10 @@ func TestFixesMakeNoError(t *testing.T) {
 			}
 			if fresh, _ := p.newIssues(steps); len(fresh) > 0 {
 				t.Fatalf("seed %d: %v makes %v", seed, steps, fresh)
+			}
+			mended[i.rule]++
+			if left := check(p.layer.apply(steps), false); slices.ContainsFunc(left.issues, func(l issue) bool { return l.key() == i.key() }) {
+				t.Fatalf("seed %d: %v does not mend %v", seed, steps, i)
 			}
 			for _, other := range all {
 				if collide(touched(steps), touched(other)) {
@@ -304,8 +435,8 @@ func TestFixesMakeNoError(t *testing.T) {
 			fixes++
 		}
 	}
-	if fixes < 1000 || pairs < 1000 {
-		t.Errorf("only %d fixes and %d pairs were tried", fixes, pairs)
+	if fixes < 1000 || pairs < 1000 || len(mended) != 5 {
+		t.Errorf("only %d fixes and %d pairs were tried: %v", fixes, pairs, mended)
 	}
 }
 
@@ -319,13 +450,7 @@ func TestPartIsEnough(t *testing.T) {
 		roll := dice(seed)
 		d := drawAny(roll)
 		p := planeOf(t, d)
-		known, missing := map[string]bool{}, 0
-		for _, i := range p.audit.issues {
-			known[i.key()] = true
-			if i.isMissing() {
-				missing++
-			}
-		}
+		now := errataOf(p.audit.issues)
 		for range 6 {
 			any := func() Block { return d.layer.Blocks[roll(len(d.layer.Blocks))] }
 			s := suggestion{Kind: []string{"remove", "retype", "redirect", "insert"}[roll(4)], Role: []string{"process", "decision"}[roll(2)], Title: "new",
@@ -345,19 +470,11 @@ func TestPartIsEnough(t *testing.T) {
 			}) {
 				continue
 			}
-			after, whole := check(changed, false), false
+			after := check(changed, false)
 			if len(after.starts) == 0 && len(p.audit.starts) > 0 {
 				continue
 			}
-			left := 0
-			for _, i := range after.issues {
-				if i.isMissing() {
-					left++
-				} else if !known[i.key()] {
-					whole = true
-				}
-			}
-			whole = whole || left > missing
+			whole := len(now.fresh(after.issues)) > 0
 			if got := p.breaks(made.steps); got != whole {
 				t.Fatalf("seed %d: %+v on %+v: the part says %v, the layer %v", seed, made.steps, p.layer, got, whole)
 			}

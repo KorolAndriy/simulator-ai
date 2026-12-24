@@ -68,8 +68,8 @@ again alone (`edgeTypeIds: [that type]`, in the same kind of batches, at most 30
 stays within 256 KiB: past it the deepest actors, then the smallest transfers, then the deepest balances are left out,
 each with a note.
 
-`flowchart_check` reads every placement and edge of a layer (at most 20000 of each) and the titles of its block ids in
-the workspace's catalog, then judges them in the plugin ([the rules and the answer](flowchart-check.md)).
+`flowchart_check` reads every placement and edge of a layer (at most 20000 of each) and, for block ids that are not the
+platform's own, their titles in the workspace's catalog, then judges them in the plugin ([the rules and the answer](flowchart-check.md)).
 
 Money edges are refused by every edge write (`edge_create`, `edges_create`, `graph_build` by type name;
 `edge_endpoints_update`, and `edge_update` with `linkedActorId` or `hole`, by the edge's type through `ontology/get`).

@@ -7,7 +7,8 @@
   answers each broken rule with the steps that fix it (`kindResult`, at most 40 KiB). With `suggestions` it adds the
   caller's own improvements that fit the layer and says why the others were dropped; items that cannot be approved
   together name each other in `conflictsWith`. With `approved` it tells, before the first write, whether the approved
-  steps all hold together. No model and no writes: the same layer gives the same answer. It uses public methods the
+  steps all hold together: which are done or no longer fit, which pairs undo each other, what errors the rest would
+  leave. No model and no writes: the same layer gives the same answer. It uses public methods the
   plugin reads already (`graph/layer/actors/list`, `graph/layer/edges/list`, `form/flowchart-block/search`).
   - New tool group `flowchart`: `flowchart_check` with `layer_get`, `layer_edges_list`, `layer_stats_get` and
     `flowchart_blocks_list`, for the AI Console's long tasks. **An older sim-api relay does not know the name and

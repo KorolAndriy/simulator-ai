@@ -56,7 +56,8 @@ func (c *Client) CheckFlowchart(ctx context.Context, in FlowchartCheckInput) (Fl
 	if tooLarge := (layerTooLargeError{}); errors.As(err, &tooLarge) {
 		// On a part of the layer the rules would tell of errors that are not there.
 		if len(in.Approved) > 0 {
-			return FlowchartCheck{Verdict: &flowcheck.Verdict{Partial: true, Stale: []string{}, NewIssues: []flowcheck.NewIssue{}}}, nil
+			verdict := flowcheck.UnreadVerdict()
+			return FlowchartCheck{Verdict: &verdict}, nil
 		}
 		unread := flowcheck.Unread()
 		return FlowchartCheck{KindResult: &unread}, nil
@@ -105,7 +106,8 @@ func (c *Client) flowchartLayer(ctx context.Context, layerID string) (flowcheck.
 		if n.Actor != nil && n.Actor.Title != nil && !n.AccessDenied {
 			b.Title = *n.Actor.Title
 		}
-		if b.BlockID != "" && !slices.Contains(blockIDs, b.BlockID) {
+		// The platform's own blocks need no catalog, nor the person its scope forms.readonly for them.
+		if flowcheck.NeedsKind(b.BlockID) && !slices.Contains(blockIDs, b.BlockID) {
 			blockIDs = append(blockIDs, b.BlockID)
 		}
 		layer.Blocks = append(layer.Blocks, b)
@@ -131,7 +133,7 @@ func (c *Client) flowchartLayer(ctx context.Context, layerID string) (flowcheck.
 	return layer, err
 }
 
-// blockTitles is the title of each block id in the workspace's catalog.
+// blockTitles is the title of each block id in the workspace's catalog; none asked, no call.
 func (c *Client) blockTitles(ctx context.Context, blockIDs []string) (map[string]string, error) {
 	titles := map[string]string{}
 	for ids := range slices.Chunk(blockIDs, 100) {
